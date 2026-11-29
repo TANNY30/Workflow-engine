@@ -146,18 +146,16 @@ Chronos serves a responsive, accessible **Web Inspector & Interactive Demo UI** 
 - **Creating Ledger Accounts** and **Starting Money-Transfer Sagas** (including a one-click *"Simulate Credit Failure"* toggle to watch automatic Saga refund compensation live).
 - **Launching A2A Multi-Agent Pipelines** and viewing checkpointed agent tasks.
 
-### Open the Interactive UI Against Your Live GCP Deployment
-1. **Start the authenticated Cloud Run proxy** (Terminal 1):
-   ```bash
-   cd /Users/tanmayupadhyay/Downloads/ledger && source scripts/load_env.sh
-   gcloud run services proxy chronos-workflow-server --project="$GCP_PROJECT" --region="$GCP_REGION" --port=8080
-   ```
-2. **Retrieve your production `X-API-Key` from Secret Manager** (Terminal 2):
-   ```bash
-   cd /Users/tanmayupadhyay/Downloads/ledger && source scripts/load_env.sh
-   gcloud secrets versions access latest --secret=chronos-api-key --project="$GCP_PROJECT"
-   ```
-3. Open `http://127.0.0.1:8080` in Chrome/Safari, paste the key into the top-right **Chronos X-API-Key** box, and click **Connect**. *(The UI sends `X-API-Key` so `gcloud run services proxy` can attach the GCP IAM `Authorization` token cleanly.)*
+### Push the New Interactive UI to GCP & Open It in Chrome (One Command)
+```bash
+cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/open_gcp_ui.sh
+# or: make open-gcp-ui
+# If already deployed and you just want to reopen Chrome via the proxy:
+./scripts/open_gcp_ui.sh --skip-deploy
+```
+This redeploys the latest UI to Cloud Run, copies your production `X-API-Key` from Secret Manager to your macOS clipboard (`Cmd+V` into the top-right box and click **Connect**), starts the authenticated Cloud Run proxy at `http://127.0.0.1:8080`, and opens Chrome automatically.
+
+*(Manual alternative: start `gcloud run services proxy chronos-workflow-server --project="$GCP_PROJECT" --region="$GCP_REGION" --port=8080`, fetch the key via `gcloud secrets versions access latest --secret=chronos-api-key --project="$GCP_PROJECT"`, and open `http://127.0.0.1:8080`.)*
 
 ---
 
