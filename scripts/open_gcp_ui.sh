@@ -60,7 +60,7 @@ PROXY_PID=$!
 
 READY=0
 for _ in $(seq 1 30); do
-  STATUS="$(curl -s -o /dev/null -w '%{http_code}' "$PROXY_URL/healthz" || echo "000")"
+  STATUS="$(curl -s -o /dev/null -w '%{http_code}' "$PROXY_URL/readyz" || echo "000")"
   if [[ "$STATUS" == "200" ]]; then
     READY=1
     break
@@ -69,8 +69,8 @@ for _ in $(seq 1 30); do
 done
 
 if [[ "$READY" -ne 1 ]]; then
-  echo "[ERROR] Proxy at $PROXY_URL returned HTTP $STATUS for /healthz" >&2
-  curl -i -s "$PROXY_URL/healthz" | head -n 15 >&2 || true
+  echo "[ERROR] Proxy at $PROXY_URL returned HTTP $STATUS for /readyz" >&2
+  curl -i -s "$PROXY_URL/readyz" | head -n 15 >&2 || true
   exit 1
 fi
 
