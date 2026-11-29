@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: chronos-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-chronos}
+      POSTGRES_USER: ${POSTGRES_USER:-chronos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chronos} -d ${POSTGRES_DB:-chronos}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - chronos_pgdata:/var/lib/postgresql/data
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: chronos-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8080
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-chronos}
+      POSTGRES_USER: ${POSTGRES_USER:-chronos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      CHRONOS_API_KEY: ${CHRONOS_API_KEY:?Set CHRONOS_API_KEY in .env}
+      CHRONOS_NUM_SHARDS: ${CHRONOS_NUM_SHARDS:-64}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ledger-worker:
+    build:
+      context: .
+      dockerfile: demos/ledger_saga/Dockerfile
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      CHRONOS_SERVER_URL: http://server:8080
+      CHRONOS_API_KEY: ${CHRONOS_API_KEY:?Set CHRONOS_API_KEY in .env}
+      LEDGER_TASK_QUEUE: ${LEDGER_TASK_QUEUE:-ledger-saga-queue}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-8}
+
+  a2a-worker:
+    build:
+      context: .
+      dockerfile: demos/a2a_runner/Dockerfile
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      CHRONOS_SERVER_URL: http://server:8080
+      CHRONOS_API_KEY: ${CHRONOS_API_KEY:?Set CHRONOS_API_KEY in .env}
+      A2A_TASK_QUEUE: ${A2A_TASK_QUEUE:-a2a-runner-queue}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-8}
+
+volumes:
+  chronos_pgdata:

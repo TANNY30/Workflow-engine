@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chronos — Durable Workflow Engine Inspector</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <div>
+        <h1>Chronos Durable Workflow Engine</h1>
+        <p class="subtitle">Event-Sourced Execution Inspector · Ledger Saga · A2A Multi-Agent Runner</p>
+      </div>
+    </div>
+    <form id="auth-form" class="auth-bar" aria-label="API Key Authentication">
+      <label for="api-key-input" class="sr-only">Chronos API Key</label>
+      <input
+        id="api-key-input"
+        type="password"
+        placeholder="Enter Chronos X-API-Key"
+        autocomplete="off"
+        required
+      />
+      <button type="submit" class="btn btn-primary">Connect</button>
+    </form>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Inspector Views">
+    <button role="tab" aria-selected="true" aria-controls="panel-workflows" id="tab-workflows" class="tab active">Workflows</button>
+    <button role="tab" aria-selected="false" aria-controls="panel-ledger" id="tab-ledger" class="tab">Double-Entry Ledger</button>
+    <button role="tab" aria-selected="false" aria-controls="panel-a2a" id="tab-a2a" class="tab">A2A Multi-Agent Tasks</button>
+  </nav>
+
+  <main id="main-content" class="container">
+    <div id="status-banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- Workflows Tab -->
+    <section id="panel-workflows" role="tabpanel" aria-labelledby="tab-workflows" class="panel">
+      <div class="panel-header">
+        <h2>Workflow Executions</h2>
+        <div class="controls">
+          <label for="status-filter" class="sr-only">Filter by status</label>
+          <select id="status-filter">
+            <option value="">All Statuses</option>
+            <option value="RUNNING">RUNNING</option>
+            <option value="COMPLETED">COMPLETED</option>
+            <option value="FAILED">FAILED</option>
+            <option value="CANCELED">CANCELED</option>
+            <option value="TIMED_OUT">TIMED_OUT</option>
+          </select>
+          <button id="refresh-workflows" class="btn">Refresh</button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="card">
+          <h3>Executions</h3>
+          <div id="workflows-content" class="state-box">Connect with your API key to load workflows.</div>
+        </div>
+        <div class="card">
+          <h3 id="history-title">Event History Timeline</h3>
+          <div id="history-content" class="state-box">Select a workflow execution to inspect its append-only event log.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Ledger Tab -->
+    <section id="panel-ledger" role="tabpanel" aria-labelledby="tab-ledger" class="panel hidden">
+      <div class="panel-header">
+        <h2>Double-Entry Ledger &amp; Saga Transfers</h2>
+        <button id="refresh-ledger" class="btn">Refresh Ledger</button>
+      </div>
+
+      <div id="ledger-summary" class="metrics-row" aria-live="polite"></div>
+
+      <!-- Interactive Ledger Controls -->
+      <div class="split-grid action-grid">
+        <form id="create-account-form" class="card form-card" aria-label="Create Ledger Account">
+          <h3>Create Account</h3>
+          <div class="form-row">
+            <label for="acc-id">Account ID</label>
+            <input id="acc-id" type="text" placeholder="e.g. alice-ui" required />
+          </div>
+          <div class="form-row">
+            <label for="acc-owner">Owner Name</label>
+            <input id="acc-owner" type="text" placeholder="e.g. Alice" required />
+          </div>
+          <div class="form-row">
+            <label for="acc-balance">Initial Balance (USD)</label>
+            <input id="acc-balance" type="number" min="0" step="0.01" value="500.00" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Create Account</button>
+        </form>
+
+        <form id="send-transfer-form" class="card form-card" aria-label="Start Money-Transfer Saga">
+          <h3>Start Money-Transfer Saga</h3>
+          <div class="form-row-inline">
+            <div class="form-row">
+              <label for="tx-from">From Account</label>
+              <input id="tx-from" type="text" placeholder="alice-ui" required />
+            </div>
+            <div class="form-row">
+              <label for="tx-to">To Account</label>
+              <input id="tx-to" type="text" placeholder="bob-ui" required />
+            </div>
+          </div>
+          <div class="form-row-inline">
+            <div class="form-row">
+              <label for="tx-amount">Amount (USD)</label>
+              <input id="tx-amount" type="number" min="0.01" step="0.01" value="75.00" required />
+            </div>
+            <div class="form-row">
+              <label for="tx-delay">Settlement Timer (sec)</label>
+              <input id="tx-delay" type="number" min="0" max="30" step="0.5" value="1.5" required />
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input id="tx-simulate-fail" type="checkbox" />
+            <span>Simulate Credit Failure (Trigger Automatic Saga Refund Compensation)</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Run Money-Transfer Saga</button>
+        </form>
+      </div>
+
+      <div class="split-grid">
+        <div class="card">
+          <h3>Accounts</h3>
+          <div id="accounts-content" class="state-box">Connect with your API key to view accounts.</div>
+        </div>
+        <div class="card">
+          <h3>Transfers</h3>
+          <div id="transfers-content" class="state-box">Connect with your API key to view transfers.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- A2A Tab -->
+    <section id="panel-a2a" role="tabpanel" aria-labelledby="tab-a2a" class="panel hidden">
+      <div class="panel-header">
+        <h2>A2A Durable Multi-Agent Runner</h2>
+        <button id="refresh-a2a" class="btn">Refresh A2A</button>
+      </div>
+
+      <form id="start-a2a-form" class="card form-card action-grid" aria-label="Start A2A Multi-Agent Workflow">
+        <h3>Launch Durable Multi-Agent Pipeline (Planner &rarr; Parallel Specialists &rarr; Reviewer)</h3>
+        <div class="form-row">
+          <label for="a2a-goal">Goal / Task Prompt</label>
+          <input id="a2a-goal" type="text" value="Audit multi-region ledger settlement durability" required />
+        </div>
+        <div class="checkbox-group" role="group" aria-label="Specialist Agents">
+          <label class="checkbox-row">
+            <input type="checkbox" name="a2a-specialist" value="research-agent" checked />
+            <span>research-agent</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" name="a2a-specialist" value="risk-compliance-agent" checked />
+            <span>risk-compliance-agent</span>
+          </label>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary">Run A2A Multi-Agent Workflow</button>
+        </div>
+      </form>
+
+      <div class="card">
+        <h3>Checkpointed Agent Tasks</h3>
+        <div id="a2a-content" class="state-box">Connect with your API key to view A2A tasks.</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

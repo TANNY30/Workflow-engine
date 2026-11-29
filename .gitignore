@@ -1,0 +1,59 @@
+# ==============================================================================
+# Environment & Secrets (NEVER commit .env, keys, or GCP credentials)
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*credentials*.json
+*service-account*.json
+*service_account*.json
+
+# ==============================================================================
+# Kotlin / Gradle / Java
+# ==============================================================================
+server/.gradle/
+server/.kotlin/
+server/build/
+server/out/
+*.class
+*.jar
+!server/gradle/wrapper/gradle-wrapper.jar
+
+# ==============================================================================
+# Python
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# ==============================================================================
+# Terraform & Cloud Function Build Artifacts
+# ==============================================================================
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfplan
+infra/terraform/*.tfvars
+!infra/terraform/terraform.tfvars.example
+infra/terraform/.terraform.lock.hcl
+infra/terraform/reconciler_fn.zip
+
+# ==============================================================================
+# Reports, Logs, OS & IDE
+# ==============================================================================
+reports/
+*.log
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo

@@ -1,0 +1,14 @@
+# Optional tfvars template.
+# Note: ./scripts/deploy_all.sh automatically exports TF_VAR_* from .env so you
+# normally do not need to create a separate terraform.tfvars file.
+
+gcp_project            = "YOUR_GCP_PROJECT_ID"
+gcp_region             = "us-central1"
+gcp_user               = "you@example.com"
+service_account_email  = "your-service-account@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com"
+artifact_registry_repo = "chronos-repo"
+cloud_sql_instance     = "chronos-postgres"
+cloud_sql_tier         = "db-f1-micro"
+cloud_sql_db_name      = "chronos"
+cloud_sql_user         = "chronos_app"
+image_tag              = "latest"

@@ -1,0 +1,53 @@
+# Cloud Build pipeline: builds & pushes Kotlin Server, Ledger Worker, and A2A Worker images
+# All substitutions (_GCP_PROJECT, _SERVICE_ACCOUNT, etc.) are supplied from .env by scripts/deploy_all.sh
+
+serviceAccount: "projects/${_GCP_PROJECT}/serviceAccounts/${_SERVICE_ACCOUNT}"
+
+substitutions:
+  _GCP_PROJECT: ""
+  _GCP_REGION: "us-central1"
+  _ARTIFACT_REGISTRY_REPO: "chronos-repo"
+  _SERVICE_ACCOUNT: ""
+  _IMAGE_TAG: "latest"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  # 1. Build Kotlin Durable Workflow Server image
+  - id: "build-chronos-server"
+    name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_GCP_REGION}-docker.pkg.dev/${_GCP_PROJECT}/${_ARTIFACT_REGISTRY_REPO}/chronos-server:${_IMAGE_TAG}"
+      - "-f"
+      - "server/Dockerfile"
+      - "server"
+
+  # 2. Build Ledger Money-Transfer Saga Worker image
+  - id: "build-ledger-worker"
+    name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_GCP_REGION}-docker.pkg.dev/${_GCP_PROJECT}/${_ARTIFACT_REGISTRY_REPO}/chronos-ledger-worker:${_IMAGE_TAG}"
+      - "-f"
+      - "demos/ledger_saga/Dockerfile"
+      - "."
+
+  # 3. Build A2A Multi-Agent Durable Worker image
+  - id: "build-a2a-worker"
+    name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_GCP_REGION}-docker.pkg.dev/${_GCP_PROJECT}/${_ARTIFACT_REGISTRY_REPO}/chronos-a2a-worker:${_IMAGE_TAG}"
+      - "-f"
+      - "demos/a2a_runner/Dockerfile"
+      - "."
+
+images:
+  - "${_GCP_REGION}-docker.pkg.dev/${_GCP_PROJECT}/${_ARTIFACT_REGISTRY_REPO}/chronos-server:${_IMAGE_TAG}"
+  - "${_GCP_REGION}-docker.pkg.dev/${_GCP_PROJECT}/${_ARTIFACT_REGISTRY_REPO}/chronos-ledger-worker:${_IMAGE_TAG}"
+  - "${_GCP_REGION}-docker.pkg.dev/${_GCP_PROJECT}/${_ARTIFACT_REGISTRY_REPO}/chronos-a2a-worker:${_IMAGE_TAG}"
