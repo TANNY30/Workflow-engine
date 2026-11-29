@@ -50,18 +50,53 @@
   const apiGet = (path) => apiRequest("GET", path);
   const apiPost = (path, body) => apiRequest("POST", path, body);
 
-  async function pollWorkflowUntilDone(workflowId, onUpdate) {
-    for (let i = 0; i < 40; i++) {
-      await new Promise((r) => setTimeout(r, 400));
+  async function pollWorkflowUntilDone(workflowId, { onProgress, onDone, onTimeout } = {}) {
+    // Poll up to 90s (120 * 750ms) to comfortably cover Cloud Run cold starts + durable timers
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 750));
       try {
         const wf = await apiGet(`/api/v1/workflows/${encodeURIComponent(workflowId)}`);
         if (wf.status !== "RUNNING") {
-          onUpdate(wf);
+          if (onDone) await onDone(wf);
           return wf;
         }
+        if (onProgress) await onProgress(wf, i);
       } catch (_) {}
     }
+    if (onTimeout) await onTimeout();
     return null;
+  }
+
+  function syncAccountSelectors(accounts) {
+    const fromSel = document.getElementById("tx-from");
+    const toSel = document.getElementById("tx-to");
+    if (!fromSel || !toSel) return;
+
+    const prevFrom = fromSel.value;
+    const prevTo = toSel.value;
+
+    if (!accounts.length) {
+      const emptyOpt = `<option value="">Create at least 2 accounts first</option>`;
+      fromSel.innerHTML = emptyOpt;
+      toSel.innerHTML = emptyOpt;
+      return;
+    }
+
+    const opts = accounts.map(a =>
+      `<option value="${escapeHtml(a.accountId)}">${escapeHtml(a.accountId)} — ${escapeHtml(a.ownerName)} ($${(a.balanceCents / 100).toFixed(2)})</option>`
+    ).join("");
+    fromSel.innerHTML = opts;
+    toSel.innerHTML = opts;
+
+    const ids = accounts.map(a => a.accountId);
+    fromSel.value = ids.includes(prevFrom) ? prevFrom : ids[0];
+    if (ids.includes(prevTo) && prevTo !== fromSel.value) {
+      toSel.value = prevTo;
+    } else if (ids.length > 1) {
+      toSel.value = ids.find(id => id !== fromSel.value) || ids[1];
+    } else {
+      toSel.value = ids[0];
+    }
   }
 
   async function loadWorkflows() {
@@ -135,6 +170,7 @@
         apiGet("/api/v1/ledger/accounts"),
         apiGet("/api/v1/ledger/transfers?limit=50")
       ]);
+      syncAccountSelectors(accounts);
       const totalCents = accounts.reduce((acc, a) => acc + a.balanceCents, 0);
       sumEl.innerHTML = `
         <div class="metric-box"><div class="metric-label">Total Accounts</div><div class="metric-value">${accounts.length}</div></div>
@@ -152,13 +188,14 @@
 
       txEl.innerHTML = transfers.length ? `
         <table>
-          <thead><tr><th>Transfer</th><th>Route</th><th>Amount</th><th>Status</th></tr></thead>
+          <thead><tr><th>Transfer</th><th>Route</th><th>Amount</th><th>Status</th><th>Details</th></tr></thead>
           <tbody>${transfers.map(t => `
             <tr>
               <td><code>${escapeHtml(t.transferId)}</code></td>
               <td>${escapeHtml(t.fromAccountId)} &rarr; ${escapeHtml(t.toAccountId)}</td>
               <td>$${(t.amountCents / 100).toFixed(2)}</td>
               <td><span class="badge badge-${escapeHtml(t.status)}">${escapeHtml(t.status)}</span></td>
+              <td class="subtitle">${escapeHtml(t.failureReason || "")}</td>
             </tr>
           `).join("")}</tbody>
         </table>
@@ -252,10 +289,23 @@
         },
       });
       await loadLedger();
-      pollWorkflowUntilDone(workflowId, async (wf) => {
-        const outcome = wf.result?.status || wf.status;
-        showBanner(`Saga '${workflowId}' finished: ${outcome}`, outcome === "COMPLETED" ? "success" : "info");
-        await loadLedger();
+      pollWorkflowUntilDone(workflowId, {
+        onProgress: async (wf, tick) => {
+          showBanner(`Saga '${workflowId}' RUNNING (${wf.nextEventId - 1} events recorded)...`, "info");
+          if (tick % 4 === 0) await loadLedger();
+        },
+        onDone: async (wf) => {
+          const outcome = wf.result?.status || wf.status;
+          const reason = wf.result?.reason || wf.error?.errorMessage || "";
+          const suffixMsg = reason ? ` — ${reason}` : "";
+          const level = outcome === "COMPLETED" ? "success" : (outcome === "COMPENSATED" ? "info" : "error");
+          showBanner(`Saga '${workflowId}' finished: ${outcome}${suffixMsg}`, level);
+          await loadLedger();
+        },
+        onTimeout: async () => {
+          showBanner(`Saga '${workflowId}' is still running on the worker. Click 'Refresh Ledger' shortly.`, "info");
+          await loadLedger();
+        },
       });
     } catch (err) {
       showBanner(err.message, "error");
@@ -280,9 +330,15 @@
         taskQueue: "a2a-runner-queue",
         input: { goal, specialists },
       });
-      pollWorkflowUntilDone(workflowId, async (wf) => {
-        showBanner(`A2A workflow '${workflowId}' finished (${wf.status}).`, "success");
-        await loadA2A();
+      pollWorkflowUntilDone(workflowId, {
+        onProgress: async (wf, tick) => {
+          showBanner(`A2A workflow '${workflowId}' RUNNING (${wf.nextEventId - 1} events)...`, "info");
+          if (tick % 4 === 0) await loadA2A();
+        },
+        onDone: async (wf) => {
+          showBanner(`A2A workflow '${workflowId}' finished (${wf.status}).`, wf.status === "COMPLETED" ? "success" : "error");
+          await loadA2A();
+        },
       });
     } catch (err) {
       showBanner(err.message, "error");

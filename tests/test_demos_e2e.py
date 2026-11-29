@@ -179,6 +179,67 @@ async def test_ledger_money_transfer_saga_compensates_on_destination_rejection(l
 
 
 @pytest.mark.asyncio
+async def test_ledger_saga_rejects_missing_account_cleanly_without_404_transfer_error(live_server: ServerProcess):
+    """
+    WHAT IT DOES:
+        Starts a `MoneyTransferSagaWorkflow` referencing a non-existent `to_account_id`.
+
+    EXPECTED / SUCCESS STATE:
+        - `initiate_transfer` fails fast with non-retryable `InvalidTransferError`.
+        - Workflow does NOT call `mark_transfer_compensated` on a non-existent transfer row and
+          finishes cleanly with `result["status"] == "REJECTED"` and `compensations_executed == 0`.
+
+    FAILED CASE:
+        - Workflow crashes in `FAILED` state with `[404] TRANSFER_NOT_FOUND` or retries 6 times.
+
+    WHAT FAILURE INDICATES:
+        - Missing `transfer_initiated` guard in `demos/ledger_saga/workflows.py` or missing
+          non-retryable `ACCOUNT_NOT_FOUND` mapping in `initiate_transfer`.
+
+    HOW TO REMEDY:
+        - Check `demos/ledger_saga/workflows.py` (`transfer_initiated`) and `activities.py`.
+    """
+    suffix = uuid.uuid4().hex[:8]
+    queue = f"ledger-rej-{suffix}"
+    acc_alice = f"alice-r-{suffix}"
+
+    async with ChronosClient(server_url=live_server.url, api_key=live_server.api_key) as client:
+        await client.create_account(acc_alice, "Alice", 20_000)
+
+        worker = Worker(
+            client,
+            task_queue=queue,
+            workflows=[MoneyTransferSagaWorkflow],
+            activities=ALL_LEDGER_ACTIVITIES,
+            workflow_pollers=2,
+            activity_pollers=4,
+            poll_timeout_ms=500,
+        )
+        worker_task = asyncio.create_task(worker.run())
+        try:
+            wf_id = f"wf-transfer-rej-{suffix}"
+            await client.start_workflow(
+                workflow_id=wf_id,
+                workflow_type="MoneyTransferSagaWorkflow",
+                task_queue=queue,
+                arg={
+                    "transfer_id": f"tx-rej-{suffix}",
+                    "from_account_id": acc_alice,
+                    "to_account_id": f"does-not-exist-{suffix}",
+                    "amount_cents": 1_000,
+                },
+            )
+            result = await client.await_result(wf_id, timeout_s=15.0)
+            assert result["status"] == "REJECTED"
+            assert result["compensations_executed"] == 0
+            assert "ACCOUNT_NOT_FOUND" in result["reason"]
+        finally:
+            worker.stop()
+            worker_task.cancel()
+            await asyncio.gather(worker_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_a2a_durable_multi_agent_runner_parallel_fanout_and_retry(live_server: ServerProcess):
     """
     WHAT IT DOES:

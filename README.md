@@ -194,14 +194,20 @@ Chronos serves a responsive, accessible **Web Inspector & Interactive Demo UI** 
 
 ### Push the New Interactive UI to GCP & Open It in Chrome (One Command) 🚀
 ```bash
+# Redeploy updated UI to Cloud Run, start local IAM proxy, and open Chrome:
 cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/open_gcp_ui.sh
 # or: make open-gcp-ui
-# If already deployed and you just want to reopen Chrome via the proxy:
-./scripts/open_gcp_ui.sh --skip-deploy
-```
-This redeploys the latest UI to Cloud Run, copies your production `X-API-Key` from Secret Manager to your macOS clipboard (`Cmd+V` into the top-right box and click **Connect**), starts the authenticated Cloud Run proxy at `http://127.0.0.1:8080`, and opens Chrome automatically.
 
-*(Manual alternative: start `gcloud run services proxy chronos-workflow-server --project="$GCP_PROJECT" --region="$GCP_REGION" --port=8080`, fetch the key via `gcloud secrets versions access latest --secret=chronos-api-key --project="$GCP_PROJECT"`, and open `http://127.0.0.1:8080`.)*
+# Already deployed? Skip redeploy and open Chrome immediately:
+cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/open_gcp_ui.sh --skip-deploy
+```
+**Step-by-step instructions once Chrome opens at `http://127.0.0.1:8080`:**
+1. Your production `X-API-Key` from Secret Manager is automatically copied to your macOS clipboard.
+2. Press **`Cmd+V`** into the top-right **Chronos X-API-Key** box and click **Connect**.
+3. Open the **Double-Entry Ledger** tab to create accounts, pick them from the live dropdowns, and launch a Money-Transfer Saga (or toggle *"Simulate Credit Failure"* to watch automatic LIFO Saga compensation live).
+4. Press **`Ctrl+C`** in the terminal when finished to stop the local IAM proxy (`scripts/gcp_ui_proxy.py`, which authenticates via `gcloud auth print-identity-token` and verifies readiness on `/readyz` since Cloud Run reserves `/healthz`).
+
+*(If port `8080` is busy locally, override it with `UI_PROXY_PORT=8090 ./scripts/open_gcp_ui.sh --skip-deploy`.)*
 
 ---
 

@@ -21,12 +21,14 @@ class MoneyTransferSagaWorkflow:
             max_interval_ms=2_000,
             max_attempts=6,
             non_retryable_error_types=(
+                "InvalidTransferError",
                 "InsufficientFundsError",
                 "DestinationRejectedError",
                 "SettlementRejectedError",
             ),
         )
 
+        transfer_initiated = False
         try:
             await workflow.execute_activity(
                 "initiate_transfer",
@@ -34,6 +36,7 @@ class MoneyTransferSagaWorkflow:
                 start_to_close_timeout_s=10.0,
                 retry_policy=retry,
             )
+            transfer_initiated = True
 
             # Step 1: Debit source account (idempotent)
             debit_entry = await workflow.execute_activity(
@@ -77,16 +80,17 @@ class MoneyTransferSagaWorkflow:
 
         except ActivityError as err:
             comp_results = await saga.compensate()
-            await workflow.execute_activity(
-                "mark_transfer_compensated",
-                {"transfer_id": transfer_id, "reason": f"{err.error_type}: {err}"},
-                start_to_close_timeout_s=10.0,
-                retry_policy=RetryPolicy(initial_interval_ms=100, max_attempts=10),
-            )
+            if transfer_initiated:
+                await workflow.execute_activity(
+                    "mark_transfer_compensated",
+                    {"transfer_id": transfer_id, "reason": f"{err.error_type}: {err}"},
+                    start_to_close_timeout_s=10.0,
+                    retry_policy=RetryPolicy(initial_interval_ms=100, max_attempts=10),
+                )
             return {
                 "transfer_id": transfer_id,
                 "trace_id": trace_id,
-                "status": "COMPENSATED",
+                "status": "COMPENSATED" if transfer_initiated else "REJECTED",
                 "reason": str(err),
                 "compensations_executed": len(comp_results),
             }

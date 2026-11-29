@@ -24,14 +24,20 @@ def _make_client() -> ChronosClient:
 async def initiate_transfer(payload: dict[str, Any]) -> dict[str, Any]:
     info = activity.info()
     async with _make_client() as client:
-        return await client.initiate_transfer(
-            transfer_id=payload["transfer_id"],
-            workflow_id=info.workflow_id,
-            from_account_id=payload["from_account_id"],
-            to_account_id=payload["to_account_id"],
-            amount_cents=int(payload["amount_cents"]),
-            currency=payload.get("currency", "USD"),
-        )
+        try:
+            return await client.initiate_transfer(
+                transfer_id=payload["transfer_id"],
+                workflow_id=info.workflow_id,
+                from_account_id=payload["from_account_id"],
+                to_account_id=payload["to_account_id"],
+                amount_cents=int(payload["amount_cents"]),
+                currency=payload.get("currency", "USD"),
+            )
+        except Exception as exc:
+            msg = str(exc)
+            if any(code in msg for code in ("ACCOUNT_NOT_FOUND", "INVALID_AMOUNT", "SAME_ACCOUNT")):
+                raise ApplicationError(msg, error_type="InvalidTransferError", non_retryable=True) from exc
+            raise
 
 
 @activity.defn(name="debit_source_account")
@@ -138,11 +144,16 @@ async def compensate_refund_debit(payload: dict[str, Any]) -> dict[str, Any]:
 @activity.defn(name="mark_transfer_compensated")
 async def mark_transfer_compensated(payload: dict[str, Any]) -> dict[str, Any]:
     async with _make_client() as client:
-        return await client.update_transfer_status(
-            payload["transfer_id"],
-            "COMPENSATED",
-            failure_reason=payload.get("reason", "Compensated by Saga"),
-        )
+        try:
+            return await client.update_transfer_status(
+                payload["transfer_id"],
+                "COMPENSATED",
+                failure_reason=payload.get("reason", "Compensated by Saga"),
+            )
+        except Exception as exc:
+            if "TRANSFER_NOT_FOUND" in str(exc):
+                return {"transferId": payload["transfer_id"], "status": "REJECTED_BEFORE_INIT"}
+            raise
 
 
 ALL_LEDGER_ACTIVITIES = [
