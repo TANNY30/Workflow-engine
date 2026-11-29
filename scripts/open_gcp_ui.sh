@@ -3,8 +3,8 @@
 # Chronos Durable Workflow Engine — Push Interactive UI to GCP & Open in Chrome
 #
 # Usage:
-#   ./scripts/open_gcp_ui.sh                # Redeploys updated UI to Cloud Run, starts proxy, opens Chrome
-#   ./scripts/open_gcp_ui.sh --skip-deploy  # Skips redeploy; just starts Cloud Run proxy & opens Chrome
+#   ./scripts/open_gcp_ui.sh                # Redeploys updated UI to Cloud Run, starts IAM proxy, opens Chrome
+#   ./scripts/open_gcp_ui.sh --skip-deploy  # Skips redeploy; starts IAM proxy & opens Chrome immediately
 # ==============================================================================
 set -euo pipefail
 
@@ -23,7 +23,7 @@ PROXY_PID=""
 cleanup() {
   if [[ -n "$PROXY_PID" ]] && kill -0 "$PROXY_PID" 2>/dev/null; then
     echo ""
-    echo "[INFO] Stopping Cloud Run proxy (PID $PROXY_PID)..."
+    echo "[INFO] Stopping local Cloud Run IAM proxy (PID $PROXY_PID)..."
     kill "$PROXY_PID" 2>/dev/null || true
     wait "$PROXY_PID" 2>/dev/null || true
   fi
@@ -41,38 +41,36 @@ fi
 
 echo ""
 echo "=============================================================================="
-echo "  [2/3] Retrieving production X-API-Key from Secret Manager"
+echo "  [2/3] Fetching Cloud Run URL & Secret Manager X-API-Key"
 echo "=============================================================================="
+SERVER_URL="$(cd "$ROOT_DIR/infra/terraform" && terraform output -raw chronos_server_url)"
 PROD_API_KEY="$(gcloud secrets versions access latest --secret=chronos-api-key --project="$GCP_PROJECT")"
 if command -v pbcopy >/dev/null 2>&1; then
   printf '%s' "$PROD_API_KEY" | pbcopy
   echo "  Production X-API-Key copied to your macOS clipboard (Cmd+V in the top-right UI box)."
-else
-  echo "  Retrieve key anytime with:"
-  echo "    gcloud secrets versions access latest --secret=chronos-api-key --project=$GCP_PROJECT"
 fi
 
 echo ""
 echo "=============================================================================="
-echo "  [3/3] Starting Cloud Run Proxy at $PROXY_URL & opening Chrome"
+echo "  [3/3] Starting IAM Proxy at $PROXY_URL -> $SERVER_URL"
 echo "=============================================================================="
-gcloud run services proxy chronos-workflow-server \
-  --project="$GCP_PROJECT" \
-  --region="$GCP_REGION" \
-  --port="$PROXY_PORT" &
+CHRONOS_SERVER_URL="$SERVER_URL" UI_PROXY_PORT="$PROXY_PORT" \
+  "$ROOT_DIR/.venv/bin/python" "$ROOT_DIR/scripts/gcp_ui_proxy.py" &
 PROXY_PID=$!
 
 READY=0
-for _ in $(seq 1 40); do
-  if curl -fsS "$PROXY_URL/healthz" >/dev/null 2>&1; then
+for _ in $(seq 1 30); do
+  STATUS="$(curl -s -o /dev/null -w '%{http_code}' "$PROXY_URL/healthz" || echo "000")"
+  if [[ "$STATUS" == "200" ]]; then
     READY=1
     break
   fi
-  sleep 0.5
+  sleep 0.3
 done
 
 if [[ "$READY" -ne 1 ]]; then
-  echo "[ERROR] Cloud Run proxy did not become ready at $PROXY_URL" >&2
+  echo "[ERROR] Proxy at $PROXY_URL returned HTTP $STATUS for /healthz" >&2
+  curl -i -s "$PROXY_URL/healthz" | head -n 15 >&2 || true
   exit 1
 fi
 
@@ -83,8 +81,8 @@ else
 fi
 
 echo ""
-echo "  UI is live at: $PROXY_URL"
+echo "  Interactive UI is live at: $PROXY_URL"
 echo "  Paste your X-API-Key (Cmd+V) in the top-right input and click 'Connect'."
-echo "  Press Ctrl+C in this terminal to close the Cloud Run proxy when finished."
+echo "  Press Ctrl+C in this terminal to stop the proxy when finished."
 echo ""
 wait "$PROXY_PID"
