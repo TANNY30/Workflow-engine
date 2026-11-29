@@ -1,4 +1,4 @@
-# ⏳⚡ Chronos — Durable Workflow Engine (Mini Temporal)
+# ⏳⚡ Chronos — Durable Workflow Engine (Mini Temporal).
 
 > **Crash-proof distributed execution for ordinary Python code.**  
 > Kill workers (`SIGKILL`) 💣. Kill the server JVM (`SIGKILL`) 💥. Every workflow still completes **exactly once** from the caller's perspective—with **zero lost cents** and **zero duplicate side effects**.
@@ -12,7 +12,7 @@
 
 ---
 
-## 🎯 Staff-Engineer TL;DR (Why This Project Exists)
+## 🎯 (Why This Project Exists)
 
 | Signal Probed in Senior / Staff Interviews | How Chronos Proves It in Real Running Code |
 | :--- | :--- |
@@ -23,27 +23,6 @@
 | 🤖 **Parallel Fan-Out Multi-Agent Orchestration (A2A)** | Durable `asyncio.gather()` fan-out across specialist agents with liveness heartbeats and deduplicated checkpoints ([demos/a2a_runner/](demos/a2a_runner/workflows.py)). |
 | 💣 **Proven Under Chaos + Measured Benchmarks** | Live `SIGKILL` chaos suite (`$4,000.00` exact conservation across 12 concurrent runs) + verified local benchmarks (**6.24 WPS**, **1.15s** cold JVM crash recovery). |
 | ☁️ **Zero-Click Production IaC** | One-command GCP deployment (Cloud Run v2, Cloud SQL Postgres 16 w/ 7-day PITR, Cloud Function 2nd Gen, Cloud Scheduler, Secret Manager, Cloud Build). |
-
----
-
-## 🎥 3-Minute Interviewer Walkthrough Video
-
-> 🚀 **Want the fast tour?** Drop your recorded 3-minute Loom / YouTube / GitHub MP4 link below so any recruiter or Staff interviewer can grasp the architecture, live GCP Ledger Saga, and `SIGKILL` chaos recovery in under 180 seconds:
->
-> ```markdown
-> [![Watch the 3-Minute Chronos Architecture & Chaos Demo](docs/demo-thumbnail.png)](https://your-video-link-here)
-> ```
-
-<details>
-<summary>🎬 <strong>Recommended 3-Minute Video Storyboard (Click to expand)</strong></summary>
-
-1. **`0:00 – 0:30` — The Hook & Problem**: *"What happens if a payment server dies right after debiting Alice and before crediting Bob?"* Show the Mermaid architecture diagram below.
-2. **`0:30 – 1:15` — Live Interactive UI on GCP (`./scripts/open_gcp_ui.sh`)**: Open Chrome on Cloud Run via proxy, create Alice & Bob (`$500` each), send a `$75` transfer, then check **"Simulate Credit Failure"** to show automatic Saga refund rollback + the 30-event immutable History Timeline.
-3. **`1:15 – 2:00` — Under the Hood (Deterministic Replay + Idempotency)**: Flash [replay.py](sdk/python/chronos_sdk/replay.py) (`NonDeterminismError`), [HistoryService.kt](server/src/main/kotlin/com/chronos/engine/HistoryService.kt) (`OCC` + `ShardRouter`), and [LedgerService.kt](server/src/main/kotlin/com/chronos/ledger/LedgerService.kt) (`UNIQUE(idempotency_key)`).
-4. **`2:00 – 2:40` — Chaos Engineering & Benchmarks Live (`./scripts/test_all.sh --only chaos`)**: Show real OS workers and the Kotlin JVM getting `SIGKILL`ed mid-flight while all 12 Ledger + A2A workflows finish with exact `$4,000.00` conservation, plus the **1.15s** cold crash recovery metric.
-5. **`2:40 – 3:00` — Cloud Topology & Trade-Offs**: Show the 3 Cloud Run services + Cloud SQL + Cloud Function reconciler in GCP Console and point reviewers to [TRADEOFFS.md](TRADEOFFS.md).
-
-</details>
 
 ---
 
