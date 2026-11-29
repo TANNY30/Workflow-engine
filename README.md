@@ -161,6 +161,19 @@ Chronos serves a responsive, accessible **Web Inspector & Interactive Demo UI** 
 
 ---
 
+## Tear Down GCP Resources (Stop Cloud Billing)
+
+To cleanly destroy all Terraform-managed GCP resources (Cloud Run services, Cloud SQL PostgreSQL, Cloud Function, Cloud Scheduler, Artifact Registry, and Secret Manager secrets) when you are finished testing:
+
+```bash
+cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/teardown_gcp.sh
+# or: make teardown-gcp
+# Non-interactive (skip prompt):
+./scripts/teardown_gcp.sh --auto-approve
+```
+
+---
+
 ## Production Standards
 
 ### Security & Authentication
