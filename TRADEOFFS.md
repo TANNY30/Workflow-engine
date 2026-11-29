@@ -1,6 +1,6 @@
 # ⚖️🧠 Architectural Trade-Offs — Chronos Durable Workflow Engine
 
-> **Staff-Level Systems Design Analysis**: Every distributed workflow engine (Temporal, Cadence, AWS Step Functions, Cloud Workflows) sits on a set of crisp CAP/latency/ergonomics trade-offs. This document explains *why* Chronos made each choice and *exactly how* each layer evolves at 100x–1,000x MAANG scale.
+> **Systems Design Analysis**: Every distributed workflow engine (Temporal, Cadence, AWS Step Functions, Cloud Workflows) sits on a set of crisp CAP/latency/ergonomics trade-offs. This document explains *why* Chronos made each choice and *exactly how* each layer evolves at 100x–1,000x MAANG scale.
 
 ---
 
@@ -12,7 +12,7 @@
 | **Auditability** | Complete immutable timeline (`history_events`) for financial audits & time-travel debugging. | Overwrites previous state unless separate audit tables are maintained. |
 | **Complexity / Cost** | Replay latency grows linearly with history length (`O(E)` events per workflow task). | Constant-time (`O(1)`) state load. |
 
-🚀 **Staff-Level Scaling Evolution**: For ultra-long-running workflows (10,000+ iterations), introduce **Continue-As-New** (closing the current `run_id` and starting a fresh `run_id` with carried-over seed state) and **Sticky Workflow Caches** (keeping hot coroutines parked in worker RAM and sending incremental event deltas while falling back to full replay on cache miss/crash).
+🚀 **Scaling Evolution**: For ultra-long-running workflows (10,000+ iterations), introduce **Continue-As-New** (closing the current `run_id` and starting a fresh `run_id` with carried-over seed state) and **Sticky Workflow Caches** (keeping hot coroutines parked in worker RAM and sending incremental event deltas while falling back to full replay on cache miss/crash).
 
 ---
 
