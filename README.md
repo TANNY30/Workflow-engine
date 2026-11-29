@@ -14,7 +14,7 @@
 
 ## 🎯 (Why This Project Exists)
 
-| Signal Probed in Senior / Staff Interviews | How Chronos Proves It in Real Running Code |
+| Summary | How Chronos Proves It in Real Running Code |
 | :--- | :--- |
 | 🔁 **Deterministic Event-History Replay** | Custom Python coroutine replay engine rebuilds local state from Postgres `history_events` and raises `NonDeterminismError` on code divergence ([replay.py](sdk/python/chronos_sdk/replay.py)). |
 | ⚖️ **At-Least-Once Delivery → Exactly-Once Effect** | Lease expiration + `409 LEASE_LOST` zombie-worker fencing paired with deterministic `idempotency_key` (`UNIQUE` constraints in double-entry Postgres ledger & A2A checkpoints). |
