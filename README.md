@@ -248,5 +248,5 @@ cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/teardown_gcp.sh
 ---
 
 ## 📚 Deep-Dive Documentation
-- ⚖️ **[TRADEOFFS.md](TRADEOFFS.md)** — Staff/MAANG architectural trade-offs (event sourcing, Postgres vs Cassandra, deterministic replay, idempotency, sharding, and split-brain prevention).
+- ⚖️ **[TRADEOFFS.md](TRADEOFFS.md)** — Architectural trade-offs (event sourcing, Postgres vs Cassandra, deterministic replay, idempotency, sharding, and split-brain prevention).
 - 🧪 **[HOW_TO_TEST.md](HOW_TO_TEST.md)** — Complete catalog of every test across all 7 stages, expected success criteria, failure diagnostics, and remediation steps.
