@@ -176,9 +176,10 @@ resource "google_cloud_run_v2_service" "a2a_research_agent" {
       }
 
       resources {
+        cpu_idle = true
         limits = {
           cpu    = "1"
-          memory = "256Mi"
+          memory = "512Mi"
         }
       }
     }
@@ -210,9 +211,10 @@ resource "google_cloud_run_v2_service" "a2a_risk_agent" {
       }
 
       resources {
+        cpu_idle = true
         limits = {
           cpu    = "1"
-          memory = "256Mi"
+          memory = "512Mi"
         }
       }
     }
@@ -244,9 +246,10 @@ resource "google_cloud_run_v2_service" "a2a_reviewer_agent" {
       }
 
       resources {
+        cpu_idle = true
         limits = {
           cpu    = "1"
-          memory = "256Mi"
+          memory = "512Mi"
         }
       }
     }
