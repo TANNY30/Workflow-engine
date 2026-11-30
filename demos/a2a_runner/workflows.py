@@ -1,4 +1,4 @@
-"""Durable Multi-Agent (A2A) Orchestration Workflow with parallel fan-out and crash recovery."""
+"""Durable Multi-Agent (A2A) Orchestration Workflow over real remote A2A Agent servers."""
 
 from __future__ import annotations
 
@@ -14,22 +14,22 @@ class DurableMultiAgentWorkflow:
     async def run(self, request: dict[str, Any]) -> dict[str, Any]:
         trace_id = workflow.uuid4()
         retry = RetryPolicy(
-            initial_interval_ms=100,
+            initial_interval_ms=150,
             backoff_coefficient=2.0,
             max_interval_ms=2_000,
-            max_attempts=6,
+            max_attempts=8,
             non_retryable_error_types=("UnknownAgentError",),
         )
 
-        # Phase 1: Planner decomposes goal into specialist sub-tasks
+        # Phase 1: Discover remote agents via GET /.well-known/agent.json and plan subtasks
         planned = await workflow.execute_activity(
             "run_planner_agent",
             request,
-            start_to_close_timeout_s=10.0,
+            start_to_close_timeout_s=12.0,
             retry_policy=retry,
         )
 
-        # Phase 2: Durable parallel fan-out across specialist A2A agents
+        # Phase 2: Durable parallel fan-out via JSON-RPC 2.0 `tasks/send` to remote specialist agents
         subtasks = planned["plan"]["subtasks"]
         specialist_coros = []
         for idx, sub in enumerate(subtasks):
@@ -43,8 +43,8 @@ class DurableMultiAgentWorkflow:
                     "run_specialist_agent",
                     sub_payload,
                     activity_id=f"specialist-{sub['agent']}",
-                    start_to_close_timeout_s=10.0,
-                    heartbeat_timeout_s=5.0,
+                    start_to_close_timeout_s=15.0,
+                    heartbeat_timeout_s=6.0,
                     retry_policy=retry,
                 )
             )
@@ -55,18 +55,24 @@ class DurableMultiAgentWorkflow:
         if cooldown_s > 0.0:
             await workflow.sleep(cooldown_s, timer_id="a2a-review-cooldown")
 
-        # Phase 3: Reviewer synthesizes and approves deliverable
+        # Phase 3: Remote Reviewer agent synthesizes and approves deliverable over JSON-RPC 2.0
         reviewed = await workflow.execute_activity(
             "run_reviewer_agent",
-            {"goal": request["goal"], "specialist_artifacts": list(specialist_results)},
-            start_to_close_timeout_s=10.0,
+            {
+                "goal": request["goal"],
+                "reviewer_url": planned["plan"]["reviewer_url"],
+                "specialist_artifacts": list(specialist_results),
+            },
+            start_to_close_timeout_s=12.0,
             retry_policy=retry,
         )
 
         return {
             "trace_id": trace_id,
             "goal": request["goal"],
+            "protocol": "A2A/JSON-RPC-2.0",
             "status": "COMPLETED",
+            "discovered_agents": planned["plan"]["discovered_agents"],
             "agents_executed": reviewed["summary"]["agents_reviewed"],
             "evidence_hashes": reviewed["summary"]["evidence_hashes"],
             "approved": reviewed["summary"]["approved"],

@@ -126,5 +126,11 @@ curl -fsS "$SERVER_URL/api/v1/workflows/$WF_COMP_ID/history" \
   -H "Authorization: Bearer $ID_TOKEN" -H "X-API-Key: $PROD_API_KEY" | python3 -m json.tool
 
 echo ""
-echo "[6/6] Calling Deployed Cloud Function Ledger Reconciler..."
+echo "[6/6] Inspecting Remote A2A Agent Card & Calling Cloud Function Ledger Reconciler..."
+RESEARCH_URL="$(cd "$ROOT_DIR/infra/terraform" && terraform output -raw a2a_research_agent_url 2>/dev/null || true)"
+if [[ -n "$RESEARCH_URL" ]]; then
+  echo "--- Remote Research Agent Card ($RESEARCH_URL/.well-known/agent.json) ---"
+  curl -fsS "$RESEARCH_URL/.well-known/agent.json" -H "Authorization: Bearer $ID_TOKEN" | python3 -m json.tool
+fi
+echo "--- Cloud Function Ledger Reconciler ---"
 curl -fsS "$FN_URL" -H "Authorization: Bearer $ID_TOKEN" | python3 -m json.tool

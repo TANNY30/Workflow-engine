@@ -151,6 +151,110 @@ resource "google_cloud_run_v2_service" "ledger_worker" {
   depends_on = [google_cloud_run_v2_service.chronos_server]
 }
 
+# --- Independent Remote A2A Protocol Agent Services (GET /.well-known/agent.json + JSON-RPC 2.0) ---
+
+resource "google_cloud_run_v2_service" "a2a_research_agent" {
+  name     = "chronos-a2a-research-agent"
+  location = var.gcp_region
+  labels   = local.common_labels
+
+  template {
+    service_account = var.service_account_email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 3
+    }
+
+    containers {
+      image = "${local.image_prefix}/chronos-a2a-agent:${var.image_tag}"
+      ports { container_port = 8080 }
+
+      env {
+        name  = "AGENT_NAME"
+        value = "research-agent"
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "256Mi"
+        }
+      }
+    }
+  }
+
+  depends_on = [google_project_iam_member.service_account_roles]
+}
+
+resource "google_cloud_run_v2_service" "a2a_risk_agent" {
+  name     = "chronos-a2a-risk-agent"
+  location = var.gcp_region
+  labels   = local.common_labels
+
+  template {
+    service_account = var.service_account_email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 3
+    }
+
+    containers {
+      image = "${local.image_prefix}/chronos-a2a-agent:${var.image_tag}"
+      ports { container_port = 8080 }
+
+      env {
+        name  = "AGENT_NAME"
+        value = "risk-compliance-agent"
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "256Mi"
+        }
+      }
+    }
+  }
+
+  depends_on = [google_project_iam_member.service_account_roles]
+}
+
+resource "google_cloud_run_v2_service" "a2a_reviewer_agent" {
+  name     = "chronos-a2a-reviewer-agent"
+  location = var.gcp_region
+  labels   = local.common_labels
+
+  template {
+    service_account = var.service_account_email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 3
+    }
+
+    containers {
+      image = "${local.image_prefix}/chronos-a2a-agent:${var.image_tag}"
+      ports { container_port = 8080 }
+
+      env {
+        name  = "AGENT_NAME"
+        value = "reviewer-agent"
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "256Mi"
+        }
+      }
+    }
+  }
+
+  depends_on = [google_project_iam_member.service_account_roles]
+}
+
 resource "google_cloud_run_v2_service" "a2a_worker" {
   name     = "chronos-a2a-worker"
   location = var.gcp_region
@@ -184,6 +288,18 @@ resource "google_cloud_run_v2_service" "a2a_worker" {
         value = "8"
       }
       env {
+        name  = "A2A_RESEARCH_AGENT_URL"
+        value = google_cloud_run_v2_service.a2a_research_agent.uri
+      }
+      env {
+        name  = "A2A_RISK_AGENT_URL"
+        value = google_cloud_run_v2_service.a2a_risk_agent.uri
+      }
+      env {
+        name  = "A2A_REVIEWER_AGENT_URL"
+        value = google_cloud_run_v2_service.a2a_reviewer_agent.uri
+      }
+      env {
         name = "CHRONOS_API_KEY"
         value_source {
           secret_key_ref {
@@ -202,5 +318,10 @@ resource "google_cloud_run_v2_service" "a2a_worker" {
     }
   }
 
-  depends_on = [google_cloud_run_v2_service.chronos_server]
+  depends_on = [
+    google_cloud_run_v2_service.chronos_server,
+    google_cloud_run_v2_service.a2a_research_agent,
+    google_cloud_run_v2_service.a2a_risk_agent,
+    google_cloud_run_v2_service.a2a_reviewer_agent,
+  ]
 }

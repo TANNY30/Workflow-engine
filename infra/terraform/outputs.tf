@@ -9,8 +9,23 @@ output "ledger_worker_url" {
 }
 
 output "a2a_worker_url" {
-  description = "Cloud Run URL for the A2A Durable Multi-Agent Worker"
+  description = "Cloud Run URL for the A2A Durable Multi-Agent Orchestrator Worker"
   value       = google_cloud_run_v2_service.a2a_worker.uri
+}
+
+output "a2a_research_agent_url" {
+  description = "Cloud Run URL for the standalone Remote Research A2A Agent (/.well-known/agent.json)"
+  value       = google_cloud_run_v2_service.a2a_research_agent.uri
+}
+
+output "a2a_risk_agent_url" {
+  description = "Cloud Run URL for the standalone Remote Risk-Compliance A2A Agent (/.well-known/agent.json)"
+  value       = google_cloud_run_v2_service.a2a_risk_agent.uri
+}
+
+output "a2a_reviewer_agent_url" {
+  description = "Cloud Run URL for the standalone Remote Reviewer A2A Agent (/.well-known/agent.json)"
+  value       = google_cloud_run_v2_service.a2a_reviewer_agent.uri
 }
 
 output "reconciler_function_url" {

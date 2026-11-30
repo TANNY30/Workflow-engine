@@ -20,7 +20,7 @@
 | ⚖️ **At-Least-Once Delivery → Exactly-Once Effect** | Lease expiration + `409 LEASE_LOST` zombie-worker fencing paired with deterministic `idempotency_key` (`UNIQUE` constraints in double-entry Postgres ledger & A2A checkpoints). |
 | 🧩 **Consistent Sharding & Lock-Free Competing Consumers** | 64-shard consistent hash router (`ShardRouter`) + atomic `FOR UPDATE SKIP LOCKED` task queues + single-row OCC locking. |
 | 💸 **Distributed Sagas with Durable LIFO Rollbacks** | Money-Transfer Saga (`debit → durable timer → credit → finalize`) automatically executes crash-proof LIFO compensations on downstream failure ([workflows.py](demos/ledger_saga/workflows.py)). |
-| 🤖 **Parallel Fan-Out Multi-Agent Orchestration (A2A)** | Durable `asyncio.gather()` fan-out across specialist agents with liveness heartbeats and deduplicated checkpoints ([demos/a2a_runner/](demos/a2a_runner/workflows.py)). |
+| 🤖 **Real Over-the-Wire A2A Multi-Agent Orchestration** | Separate remote HTTP A2A agent services exposing `GET /.well-known/agent.json` (`AgentCard`) and JSON-RPC 2.0 `tasks/send`, orchestrated durably via `asyncio.gather()` fan-out with heartbeats & retries ([demos/a2a_runner/](demos/a2a_runner/agent_server.py)). |
 | 💣 **Proven Under Chaos + Measured Benchmarks** | Live `SIGKILL` chaos suite (`$4,000.00` exact conservation across 12 concurrent runs) + verified local benchmarks (**6.24 WPS**, **1.15s** cold JVM crash recovery). |
 | ☁️ **Zero-Click Production IaC** | One-command GCP deployment (Cloud Run v2, Cloud SQL Postgres 16 w/ 7-day PITR, Cloud Function 2nd Gen, Cloud Scheduler, Secret Manager, Cloud Build). |
 
@@ -49,7 +49,13 @@ flowchart TB
 
     subgraph Workers["🐍 Python SDK Workers (Deterministic Replay)"]
         LW["💸 chronos-ledger-worker<br/>(ledger-saga-queue)"]
-        AW["🤖 chronos-a2a-worker<br/>(a2a-runner-queue)"]
+        AW["🤖 chronos-a2a-worker<br/>(a2a-runner-queue Orchestrator)"]
+    end
+
+    subgraph RemoteAgents["🌐 Independent Remote A2A Protocol Agents (Cloud Run v2)"]
+        A1["🔬 chronos-a2a-research-agent<br/>/.well-known/agent.json + JSON-RPC 2.0"]
+        A2["🛡️ chronos-a2a-risk-agent<br/>/.well-known/agent.json + JSON-RPC 2.0"]
+        A3["✅ chronos-a2a-reviewer-agent<br/>/.well-known/agent.json + JSON-RPC 2.0"]
     end
 
     subgraph Ops["🔎 Autonomous Governance"]
@@ -66,6 +72,9 @@ flowchart TB
     Domain --> PG
     LW -->|"Long-Poll • Heartbeat • Replay"| Match
     AW -->|"Long-Poll • Heartbeat • Replay"| Match
+    AW -->|"GET /.well-known/agent.json<br/>POST / (JSON-RPC tasks/send)"| A1
+    AW -->|"GET /.well-known/agent.json<br/>POST / (JSON-RPC tasks/send)"| A2
+    AW -->|"POST / (JSON-RPC tasks/send)"| A3
     FN -->|"OIDC + X-API-Key"| API
 ```
 
@@ -155,31 +164,44 @@ This verifies the full live GCP deployment end-to-end:
 
 Running both on one platform proves Chronos handles both financial transactions and parallel AI agent pipelines cleanly.
 
-### 2. Where Is the A2A Agent Deployed on GCP? 🗺️
-It runs as its own dedicated **Cloud Run service**:
-- **Cloud Run Service**: `chronos-a2a-worker` (`infra/terraform/cloud_run.tf`, built from `demos/a2a_runner/Dockerfile`).
-- **Task Queue**: Polls `a2a-runner-queue` on `chronos-workflow-server` (isolated from `ledger-saga-queue`).
-- **Database Table**: Stores deduplicated agent step artifacts in `a2a_tasks` in Cloud SQL Postgres (`V3__a2a_agent_tasks.sql`).
+### 2. Where Are the A2A Agents Deployed on GCP? 🗺️
+Each remote A2A agent runs as its **own independent Cloud Run v2 HTTP service** (speaking real over-the-wire A2A: `GET /.well-known/agent.json` for discovery + `POST /` JSON-RPC 2.0 `tasks/send` and `tasks/get`), cleanly separated from the orchestrator worker:
+- **Orchestrator Worker**: `chronos-a2a-worker` polls `a2a-runner-queue` on `chronos-workflow-server` and calls the remote agents over HTTPS with GCP OIDC IAM tokens.
+- **Standalone Remote A2A Agent Services** (`demos/a2a_runner/agent_server.py`, `Dockerfile.agent`):
+  1. `chronos-a2a-research-agent` (`AGENT_NAME=research-agent`)
+  2. `chronos-a2a-risk-agent` (`AGENT_NAME=risk-compliance-agent`)
+  3. `chronos-a2a-reviewer-agent` (`AGENT_NAME=reviewer-agent`)
+- **Database Table**: Orchestrator checkpoints deduplicated remote A2A artifacts in `a2a_tasks` in Cloud SQL Postgres (`V3__a2a_agent_tasks.sql`), while each remote agent enforces server-side idempotency on A2A `task.id`.
 
-In GCP Console → **Cloud Run**, all 3 services run side-by-side:
-1. `chronos-workflow-server` (Kotlin engine)
-2. `chronos-ledger-worker` (Python Ledger Saga worker)
-3. `chronos-a2a-worker` (Python A2A Multi-Agent worker)
+In GCP Console → **Cloud Run**, all **6 services** run side-by-side:
+1. `chronos-workflow-server` (Kotlin durable workflow engine + Web UI)
+2. `chronos-ledger-worker` (Python Ledger Money-Transfer Saga worker)
+3. `chronos-a2a-worker` (Python A2A Durable Orchestrator worker)
+4. `chronos-a2a-research-agent` (Remote A2A Protocol HTTP agent)
+5. `chronos-a2a-risk-agent` (Remote A2A Protocol HTTP agent)
+6. `chronos-a2a-reviewer-agent` (Remote A2A Protocol HTTP agent)
 
-### 3. What Does the A2A Workflow Actually Do? 🔄
-Inside `demos/a2a_runner/workflows.py` and `demos/a2a_runner/activities.py`:
-1. **`planner-agent`**: Decomposes the goal into structured specialist subtasks.
-2. **Parallel Fan-Out (`asyncio.gather`)**: Runs **`research-agent`** and **`risk-compliance-agent`** concurrently with activity heartbeats and automatic retries.
-3. **`reviewer-agent`**: Aggregates both specialist artifacts and evidence hashes into a final approved deliverable.
+### 3. What Does the A2A Workflow Actually Do Over the Wire? 🔄
+Inside `demos/a2a_runner/workflows.py`, `activities.py`, `a2a_client.py`, and `agent_server.py`:
+1. **`planner-agent` (Dynamic Discovery)**: Fetches `GET /.well-known/agent.json` from each remote agent service (`research-agent`, `risk-compliance-agent`, `reviewer-agent`), reads their advertised `AgentCard` skills, and records a durable execution plan.
+2. **Parallel Fan-Out (`asyncio.gather` + JSON-RPC 2.0)**: Sends concurrent `POST /` (`method: "tasks/send"`, `id: idempotency_key`, `sessionId: workflow_id`) requests to the separate **`chronos-a2a-research-agent`** and **`chronos-a2a-risk-agent`** services with liveness heartbeats and automatic exponential retries on HTTP 503 / network drops.
+3. **Remote Review (`tasks/send`)**: Sends all specialist A2A artifacts over JSON-RPC 2.0 to **`chronos-a2a-reviewer-agent`** to synthesize and sign the final approval.
 
-If `chronos-a2a-worker` crashes mid-run, Chronos replays the event history and resumes without re-executing already-checkpointed agents.
+If `chronos-a2a-worker` **or** a remote A2A agent service (`chronos-a2a-research-agent`) is `SIGKILL`ed mid-task, Chronos replays the event history, retries the JSON-RPC call using the same A2A `task.id`, and resumes without duplicating completed work.
 
-### 4. See Your Live A2A Output on GCP 👀
+### 4. Inspect Live Remote Agent Cards & A2A Checkpoints on GCP 👀
 ```bash
 cd /Users/tanmayupadhyay/Downloads/ledger && source scripts/load_env.sh
+ID_TOKEN=$(gcloud auth print-identity-token)
 SERVER_URL=$(cd infra/terraform && terraform output -raw chronos_server_url)
+RESEARCH_URL=$(cd infra/terraform && terraform output -raw a2a_research_agent_url)
+
+# 1) Inspect a live remote A2A Agent Card (/.well-known/agent.json)
+curl -sS "$RESEARCH_URL/.well-known/agent.json" -H "Authorization: Bearer $ID_TOKEN" | python3 -m json.tool
+
+# 2) Inspect durable A2A task checkpoints in Cloud SQL
 curl -sS "$SERVER_URL/api/v1/a2a/tasks" \
-  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+  -H "Authorization: Bearer $ID_TOKEN" \
   -H "X-API-Key: $(gcloud secrets versions access latest --secret=chronos-api-key --project=$GCP_PROJECT)" | python3 -m json.tool
 ```
 

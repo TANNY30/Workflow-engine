@@ -6,12 +6,13 @@ import asyncio
 import uuid
 import pytest
 
+import httpx
 from chronos_sdk import ChronosClient, Worker
 from demos.a2a_runner.activities import ALL_A2A_ACTIVITIES
 from demos.a2a_runner.workflows import DurableMultiAgentWorkflow
 from demos.ledger_saga.activities import ALL_LEDGER_ACTIVITIES
 from demos.ledger_saga.workflows import MoneyTransferSagaWorkflow
-from tests.harness import ServerProcess, find_free_port
+from tests.harness import A2AAgentServerProcess, ServerProcess, find_free_port
 
 
 @pytest.fixture(scope="module")
@@ -21,6 +22,21 @@ def live_server():
     srv.start()
     yield srv
     srv.stop()
+
+
+@pytest.fixture(scope="module")
+def remote_a2a_agents():
+    """Spawns 3 independent remote A2A protocol agent HTTP server processes on distinct ports."""
+    agents = {
+        "research-agent": A2AAgentServerProcess("research-agent", find_free_port()),
+        "risk-compliance-agent": A2AAgentServerProcess("risk-compliance-agent", find_free_port()),
+        "reviewer-agent": A2AAgentServerProcess("reviewer-agent", find_free_port()),
+    }
+    for proc in agents.values():
+        proc.start()
+    yield agents
+    for proc in agents.values():
+        proc.stop()
 
 
 @pytest.mark.asyncio
@@ -240,32 +256,47 @@ async def test_ledger_saga_rejects_missing_account_cleanly_without_404_transfer_
 
 
 @pytest.mark.asyncio
-async def test_a2a_durable_multi_agent_runner_parallel_fanout_and_retry(live_server: ServerProcess):
+async def test_a2a_durable_multi_agent_runner_parallel_fanout_and_retry(
+    live_server: ServerProcess,
+    remote_a2a_agents: dict[str, A2AAgentServerProcess],
+):
     """
     WHAT IT DOES:
-        Executes `DurableMultiAgentWorkflow` (Planner -> parallel Research + Risk-Compliance
-        specialist agents with heartbeats & 1 simulated transient rate-limit -> 0.15s cooldown timer
-        -> Reviewer agent).
+        1. Verifies all 3 separate remote A2A agent OS processes serve valid Agent Cards at
+           `GET /.well-known/agent.json`.
+        2. Executes `DurableMultiAgentWorkflow`: Planner discovers remote Agent Cards over HTTP
+           -> parallel JSON-RPC 2.0 `tasks/send` calls to separate `research-agent` & `risk-compliance-agent`
+           HTTP servers (with 1 simulated HTTP 503 transient rate-limit on `research-agent`)
+           -> 0.15s cooldown timer -> JSON-RPC 2.0 `tasks/send` to separate `reviewer-agent` server.
 
     EXPECTED / SUCCESS STATE:
-        - Workflow finishes with `status == "COMPLETED"` and `approved is True`.
-        - Both `research-agent` and `risk-compliance-agent` execute in parallel and produce verified
-          evidence hashes.
+        - Each remote agent server exposes `GET /.well-known/agent.json` with matching `name` & `skills`.
+        - Workflow finishes with `status == "COMPLETED"`, `protocol == "A2A/JSON-RPC-2.0"`, and `approved is True`.
+        - Both remote specialist agents execute in parallel over HTTP and produce verified evidence hashes.
         - Postgres `a2a_tasks` table contains exactly 4 durable checkpoints (planner, research, risk, reviewer)
-          with zero duplicates despite the transient retry.
+          with zero duplicates despite the remote HTTP 503 retry.
 
     FAILED CASE:
-        - Workflow fails on transient rate-limit, missing specialist artifact, duplicate checkpoint rows,
-          or parallel fan-out stalls.
+        - AgentCard discovery fails, JSON-RPC 2.0 call fails on transient 503 without retrying,
+          missing specialist artifact, duplicate checkpoint rows, or parallel fan-out stalls.
 
     WHAT FAILURE INDICATES:
-        - Broken `asyncio.gather()` replay handling, heartbeat lease renewal issue, or broken
-          A2A idempotency key deduplication.
+        - Broken `/.well-known/agent.json` server, broken JSON-RPC 2.0 `tasks/send` serialization/retry,
+          `asyncio.gather()` replay bug, or broken A2A idempotency key deduplication.
 
     HOW TO REMEDY:
-        - Check `demos/a2a_runner/workflows.py`, `demos/a2a_runner/activities.py`, and
+        - Check `demos/a2a_runner/agent_server.py`, `a2a_client.py`, `activities.py`, and
           `server/src/main/kotlin/com/chronos/a2a/A2AService.kt`.
     """
+    # Verify independent AgentCard discovery on all 3 separate remote agent servers
+    for expected_name, proc in remote_a2a_agents.items():
+        card_resp = httpx.get(f"{proc.url}/.well-known/agent.json", timeout=5.0)
+        assert card_resp.status_code == 200
+        card = card_resp.json()
+        assert card["name"] == expected_name
+        assert len(card["skills"]) >= 1
+
+    endpoints = {name: proc.url for name, proc in remote_a2a_agents.items()}
     suffix = uuid.uuid4().hex[:8]
     queue = f"a2a-e2e-{suffix}"
     wf_id = f"wf-a2a-{suffix}"
@@ -289,6 +320,7 @@ async def test_a2a_durable_multi_agent_runner_parallel_fanout_and_retry(live_ser
                 arg={
                     "goal": "Design multi-region active-active ledger settlement",
                     "specialists": ["research-agent", "risk-compliance-agent"],
+                    "agent_endpoints": endpoints,
                     "step_delay_ms": 120,
                     "simulate_transient_failures": 1,
                     "review_cooldown_s": 0.15,
@@ -296,8 +328,14 @@ async def test_a2a_durable_multi_agent_runner_parallel_fanout_and_retry(live_ser
             )
             result = await client.await_result(wf_id, timeout_s=25.0)
             assert result["status"] == "COMPLETED"
+            assert result["protocol"] == "A2A/JSON-RPC-2.0"
             assert result["approved"] is True
             assert set(result["agents_executed"]) == {"research-agent", "risk-compliance-agent"}
+            assert set(result["discovered_agents"].keys()) == {
+                "research-agent",
+                "risk-compliance-agent",
+                "reviewer-agent",
+            }
 
             tasks = await client.list_a2a_tasks(workflow_id=wf_id)
             assert len(tasks) == 4

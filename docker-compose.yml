@@ -53,6 +53,33 @@ services:
       LEDGER_TASK_QUEUE: ${LEDGER_TASK_QUEUE:-ledger-saga-queue}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-8}
 
+  a2a-research-agent:
+    build:
+      context: .
+      dockerfile: demos/a2a_runner/Dockerfile.agent
+    environment:
+      AGENT_NAME: research-agent
+      PORT: 9001
+      AGENT_PUBLIC_URL: http://a2a-research-agent:9001
+
+  a2a-risk-agent:
+    build:
+      context: .
+      dockerfile: demos/a2a_runner/Dockerfile.agent
+    environment:
+      AGENT_NAME: risk-compliance-agent
+      PORT: 9002
+      AGENT_PUBLIC_URL: http://a2a-risk-agent:9002
+
+  a2a-reviewer-agent:
+    build:
+      context: .
+      dockerfile: demos/a2a_runner/Dockerfile.agent
+    environment:
+      AGENT_NAME: reviewer-agent
+      PORT: 9003
+      AGENT_PUBLIC_URL: http://a2a-reviewer-agent:9003
+
   a2a-worker:
     build:
       context: .
@@ -60,11 +87,20 @@ services:
     depends_on:
       server:
         condition: service_healthy
+      a2a-research-agent:
+        condition: service_started
+      a2a-risk-agent:
+        condition: service_started
+      a2a-reviewer-agent:
+        condition: service_started
     environment:
       CHRONOS_SERVER_URL: http://server:8080
       CHRONOS_API_KEY: ${CHRONOS_API_KEY:?Set CHRONOS_API_KEY in .env}
       A2A_TASK_QUEUE: ${A2A_TASK_QUEUE:-a2a-runner-queue}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-8}
+      A2A_RESEARCH_AGENT_URL: http://a2a-research-agent:9001
+      A2A_RISK_AGENT_URL: http://a2a-risk-agent:9002
+      A2A_REVIEWER_AGENT_URL: http://a2a-reviewer-agent:9003
 
 volumes:
   chronos_pgdata:

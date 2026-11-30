@@ -1,0 +1,9 @@
+FROM python:3.11-slim
+WORKDIR /app
+COPY demos/__init__.py ./demos/__init__.py
+COPY demos/a2a_runner ./demos/a2a_runner
+ENV PYTHONPATH=/app
+ENV PYTHONUNBUFFERED=1
+ENV PORT=8080
+EXPOSE 8080
+CMD ["python", "-m", "demos.a2a_runner.agent_server"]

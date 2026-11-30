@@ -22,9 +22,12 @@ fi
 SERVER_PID=""
 LEDGER_WORKER_PID=""
 A2A_WORKER_PID=""
+A2A_RESEARCH_PID=""
+A2A_RISK_PID=""
+A2A_REVIEWER_PID=""
 
 cleanup_local() {
-  for pid in "$A2A_WORKER_PID" "$LEDGER_WORKER_PID" "$SERVER_PID"; do
+  for pid in "$A2A_WORKER_PID" "$LEDGER_WORKER_PID" "$A2A_REVIEWER_PID" "$A2A_RISK_PID" "$A2A_RESEARCH_PID" "$SERVER_PID"; do
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
@@ -33,6 +36,9 @@ cleanup_local() {
   SERVER_PID=""
   LEDGER_WORKER_PID=""
   A2A_WORKER_PID=""
+  A2A_RESEARCH_PID=""
+  A2A_RISK_PID=""
+  A2A_REVIEWER_PID=""
 }
 trap cleanup_local EXIT
 
@@ -93,12 +99,27 @@ if [[ "$MODE" == "all" || "$MODE" == "local" ]]; then
   fi
   echo "      Server ready! Web Inspector UI: $LOCAL_URL"
 
-  echo "[2/4] Starting Ledger Saga Worker & A2A Multi-Agent Worker..."
+  echo "[2/4] Starting 3 Remote A2A Agent Servers (9001..9003) + Ledger & A2A Workers..."
+  PYTHONPATH="$ROOT_DIR" AGENT_NAME="research-agent" PORT="9001" AGENT_PUBLIC_URL="http://127.0.0.1:9001" \
+    "$ROOT_DIR/.venv/bin/python" -m demos.a2a_runner.agent_server > "$ROOT_DIR/reports/local_a2a_research.log" 2>&1 &
+  A2A_RESEARCH_PID=$!
+
+  PYTHONPATH="$ROOT_DIR" AGENT_NAME="risk-compliance-agent" PORT="9002" AGENT_PUBLIC_URL="http://127.0.0.1:9002" \
+    "$ROOT_DIR/.venv/bin/python" -m demos.a2a_runner.agent_server > "$ROOT_DIR/reports/local_a2a_risk.log" 2>&1 &
+  A2A_RISK_PID=$!
+
+  PYTHONPATH="$ROOT_DIR" AGENT_NAME="reviewer-agent" PORT="9003" AGENT_PUBLIC_URL="http://127.0.0.1:9003" \
+    "$ROOT_DIR/.venv/bin/python" -m demos.a2a_runner.agent_server > "$ROOT_DIR/reports/local_a2a_reviewer.log" 2>&1 &
+  A2A_REVIEWER_PID=$!
+
   PYTHONPATH="$ROOT_DIR" CHRONOS_SERVER_URL="$LOCAL_URL" \
     "$ROOT_DIR/.venv/bin/python" -m demos.ledger_saga.worker > "$ROOT_DIR/reports/local_ledger_worker.log" 2>&1 &
   LEDGER_WORKER_PID=$!
 
   PYTHONPATH="$ROOT_DIR" CHRONOS_SERVER_URL="$LOCAL_URL" \
+    A2A_RESEARCH_AGENT_URL="http://127.0.0.1:9001" \
+    A2A_RISK_AGENT_URL="http://127.0.0.1:9002" \
+    A2A_REVIEWER_AGENT_URL="http://127.0.0.1:9003" \
     "$ROOT_DIR/.venv/bin/python" -m demos.a2a_runner.worker > "$ROOT_DIR/reports/local_a2a_worker.log" 2>&1 &
   A2A_WORKER_PID=$!
   sleep 1
