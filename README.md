@@ -12,6 +12,68 @@
 
 ---
 
+## 🧭 What Is Chronos? (1-Minute Read)
+
+**Chronos is a PostgreSQL-backed Durable Execution Engine (`server/`, Kotlin) paired with a Deterministic Replay SDK (`sdk/python/`, Python).**
+
+It is **not** a cron scheduler and **not** a monolithic payments/agent app:
+- **Core Product (Engine + SDK)**: Persists append-only workflow histories, dispatches leased workflow & activity tasks, fires durable timers, retries with exponential backoff, fences zombie workers, and replays Python workflow code deterministically after crashes.
+- **Reference Workloads (`demos/`)**: The **Double-Entry Ledger Money-Transfer Saga** and **Over-the-Wire A2A Multi-Agent Runner** are two independent tenant applications built *on top of* the SDK to prove the engine handles both transactional Sagas and parallel AI agent pipelines.
+- **Operations Packaging (`server/.../static/`, `infra/`)**: The built-in Web Inspector UI and Terraform + Cloud Build stack package the engine for one-command local & GCP verification.
+
+---
+
+## 🥊 How Chronos Differs from Temporal, Restate, Dagster & Conductor
+
+| System | Storage & Ops Footprint | Programming Model | Primary Niche | Where Chronos Differs |
+| :--- | :--- | :--- | :--- | :--- |
+| **Temporal** | Go multi-service cluster (Frontend, History, Matching, Worker) + Cassandra/MySQL/Postgres + Elasticsearch | Code-first deterministic replay (Go/Java/TS/Python) | Planet-scale enterprise durable execution | Chronos implements Temporal's core primitives (event history, OCC, 64-shard routing, lease fencing, deterministic replay) in **one single-binary Kotlin server + plain PostgreSQL 16**—readable end-to-end in ~4.3k LOC with zero external brokers or visibility clusters. |
+| **Restate** | Rust runtime with embedded Raft distributed log | Code-first RPC / Virtual Objects | Ultra-low-latency durable RPC & state | Chronos delegates durability, replication, and PITR entirely to **standard PostgreSQL 16 (`FOR UPDATE SKIP LOCKED`)**, avoiding a custom consensus/storage engine. |
+| **Dagster** | Python daemon + Postgres/SQLite | Declarative Software-Defined Assets (DAGs) | Batch data & ML pipelines | Dagster optimizes asset lineage and batch scheduling; Chronos is built for **low-latency, long-running transactional Sagas, durable timers, and `SIGKILL` crash recovery**. |
+| **Netflix Conductor** | Java server + Redis/DynoQueues + Elasticsearch | JSON/DSL workflow state graphs | Microservice DAG orchestration | Conductor externalizes control flow into static JSON graphs; Chronos lets engineers write **ordinary Python `async def`, `try/except`, loops, and `asyncio.gather()`** with full replay semantics. |
+
+---
+
+## 🛡️ Durability Guarantees & Failure Semantics (Exact Contract)
+
+| Guarantee | Exact Chronos Semantics | How It Is Enforced & Verified |
+| :--- | :--- | :--- |
+| **Task Delivery** | **At-least-once** | Tasks are leased via `SELECT ... FOR UPDATE SKIP LOCKED` with `lease_expires_at`. Crashed workers lose their lease; `TimerProcessor` re-enqueues `attempt + 1` with exponential backoff + jitter. |
+| **Caller-Visible Side Effects** | **Exactly-once** *(when downstream honors idempotency key)* | Every activity receives a deterministic `idempotency_key` (`{workflow_id}:{run_id}:{scheduled_event_id}`). `ledger_entries(idempotency_key)` and `a2a_tasks(idempotency_key)` enforce `UNIQUE` deduplication atomically inside the same SQL transaction—plus remote A2A agents deduplicate on JSON-RPC `params.id`. |
+| **Zombie-Worker Fencing** | **Strict lease fencing** | Late completions from paused/zombie workers whose lease expired are rejected with `HTTP 409 LEASE_LOST` (`status != 'LEASED' OR worker_id != caller`). |
+| **Crash Recovery** | **Zero lost workflows (server or worker `SIGKILL`)** | Server and workers are stateless outside PostgreSQL; every state transition commits atomically before returning HTTP `200`. Verified under live `SIGKILL` chaos tests (**1.15s** cold JVM recovery, `$4,000.00` exact conservation). |
+| **Deterministic Replay** | **Full history replay + divergence guard** | On every workflow task, `replay_workflow()` steps the coroutine in a single-threaded micro-task loop against `history_events`, never re-executing completed activities, providing deterministic `workflow.now()`/`workflow.uuid4()`, and raising **`NonDeterminismError`** immediately if code diverges from recorded history. |
+
+---
+
+## 📊 Real Implementation vs. Scaffolding & Demos (Measured LOC)
+
+Roughly **~69% of the codebase (~6,061 / 8,832 LOC)** is real engine, replay SDK, and automated/chaos test code—not thin wrappers or mocks:
+
+| Layer | Path | Measured LOC | What Is Real vs. Demo-Scoped |
+| :--- | :--- | :---: | :--- |
+| ⚙️ **Core Durable Engine + SQL** | `server/src/main/` (Kotlin + Flyway `V1`–`V4`) | **3,122** | **100% real implementation**: OCC event store, 64-shard router, `SKIP LOCKED` queues, durable timers, lease reaper, backoff calculator, SHA-256 auth, double-entry ledger & A2A APIs. |
+| 🐍 **Deterministic Replay SDK** | `sdk/python/chronos_sdk/` | **1,195** | **100% real implementation**: Coroutine replay state machine, `NonDeterminismError`, `asyncio.gather()` fan-out, LIFO `Saga`, `RetryPolicy`, resilient HTTP/OIDC client & concurrent worker. |
+| 🧪 **Tests, Chaos & Benchmarks** | `server/src/test/`, `sdk/python/tests/`, `tests/` | **1,744** | **100% real execution**: Live PostgreSQL 16 integration tests, live OS-process `SIGKILL` chaos suite (workers + remote A2A agent + Kotlin JVM), and WPS/p99/recovery benchmarks. |
+| 💸🤖 **Reference Demo Workloads** | `demos/ledger_saga/`, `demos/a2a_runner/` | **1,156** | **Real workflows, Postgres ledger & HTTP JSON-RPC 2.0 A2A protocol** (`/.well-known/agent.json`). External bank gateways and LLM inference inside demo activities are deterministic local logic so chaos tests stay reproducible without paid third-party APIs. |
+| 🌐 **Interactive Inspector UI** | `server/src/main/resources/static/` | **803** | Zero-dependency accessible SPA served directly by Ktor. |
+| ☁️ **GCP IaC & Automation** | `infra/` (Terraform, Cloud Build, Cloud Function) | **812** | Real production Terraform deploying 6 Cloud Run v2 services, Cloud SQL Postgres 16 (w/ PITR), Secret Manager, Cloud Function & Scheduler. |
+
+---
+
+## 🧠 Why Kotlin Powers the Core Engine & Python Holds the Rest
+
+- **Why Kotlin (JVM) for the Core Engine (`server/` — 3,122 LOC)**:
+  - **Strong Static Typing for State-Machine Invariants**: Event histories, command schemas, lease states, and SQL transaction boundaries benefit from compile-time type safety and null-safety (`kotlinx.serialization` + JDBC).
+  - **True Multi-Core Concurrency Without a GIL**: Ktor Netty + Kotlin Coroutines + HikariCP handle concurrent long-pollers, timer firing loops, and lease reapers predictably across CPU cores without Python's Global Interpreter Lock.
+  - **Mature PostgreSQL Ecosystem**: `postgresql` JDBC driver, HikariCP, Flyway migrations, Micrometer/Prometheus, and the official GCP `postgres-socket-factory` work cleanly out of the box on Cloud Run.
+- **Why Python for the SDK, Reference Workloads, Chaos & Benchmarks (`sdk/`, `demos/`, `tests/`)**:
+  - **Ergonomic Workflow Authoring & AI Ecosystem**: Python is the lingua franca for AI/multi-agent systems (A2A) and backend scripting; writing `@workflow.defn` as plain `async def` code makes adoption immediate.
+  - **Clean Coroutine Replay Engine**: Python's `asyncio` event loop lets us step workflow micro-tasks deterministically in ~240 LOC without JVM bytecode weaving or custom compilers.
+  - **Rapid Chaos & Benchmark Tooling**: Managing multi-process `SIGKILL` orchestration (`subprocess.Popen`), HTTP assertions (`httpx` + `pytest-asyncio`), and latency percentile reporting is concise and readable in Python.
+
+---
+
 ## 🎯 (Why This Project Exists)
 
 | Summary | How Chronos Proves It in Real Running Code |
@@ -101,6 +163,20 @@ flowchart TB
 | 🔥 **Run Live End-to-End GCP Demo** (Cloud Run + Cloud SQL + Cloud Function) | `./scripts/demo_gcp_live.sh` |
 | 🌐 **Push Interactive UI to GCP & Open in Chrome** | `./scripts/open_gcp_ui.sh` *(or `--skip-deploy`)* |
 | 🧹 **Tear Down All GCP Resources (Stop Cloud Billing)** | `./scripts/teardown_gcp.sh` *(or `make teardown-gcp`)* |
+
+---
+
+## ⏱️ 15-Minute Local-to-Cloud Verification Path
+
+Someone cloning this repo can run a complete durable workflow locally **and** deploy the full 6-service GCP stack in ~15 minutes:
+
+| Window | Step | Command | Expected Outcome |
+| :--- | :--- | :--- | :--- |
+| **Min 0–2** | Configure `.env` & start PostgreSQL 16 | `cp .env.example .env && brew services start postgresql@16` | Postgres 16 reachable on `127.0.0.1:5432`. |
+| **Min 2–4** | Run a complete local workflow end-to-end | `./scripts/run_and_deploy.sh --local-only` | Boots Kotlin server + 3 remote A2A agents + workers; completes both Ledger Saga (`Alice=$150, Bob=$250`) and A2A pipeline. |
+| **Min 4–6** | Run all 7 test stages (incl. `SIGKILL` chaos & benchmarks) | `./scripts/test_all.sh` | All 7 stages green; writes `reports/benchmark_results.json`. |
+| **Min 6–13** | Deploy everything to GCP (`gcloud` + Cloud Build + Terraform) | `gcloud auth login && gcloud auth application-default login && ./scripts/deploy_all.sh` | Provisions Cloud SQL Postgres 16 + 6 Cloud Run services + Cloud Function + Secret Manager. |
+| **Min 13–15** | Verify live GCP demo & open Interactive Chrome UI | `./scripts/demo_gcp_live.sh && ./scripts/open_gcp_ui.sh --skip-deploy` | Verifies happy-path + Saga rollback + remote A2A AgentCard + opens auto-authenticated Chrome UI. |
 
 ---
 
@@ -243,6 +319,36 @@ cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/teardown_gcp.sh
 # Non-interactive (skip prompt):
 ./scripts/teardown_gcp.sh --auto-approve
 ```
+
+---
+
+## 🗺️ Roadmap (Separated by Layer)
+
+Keeping engine guarantees decoupled from cloud deployment and UI tooling:
+
+### ⚙️ Track A — Core Engine & Replay SDK
+- [x] Append-only PostgreSQL event history with OCC (`next_event_id`) & 64-shard consistent routing
+- [x] `FOR UPDATE SKIP LOCKED` task queues, durable timers, exponential backoff retries & `409 LEASE_LOST` zombie fencing
+- [x] Python deterministic replay SDK (`NonDeterminismError`, `asyncio.gather()`, LIFO `Saga`, `workflow.now()`/`uuid4()`)
+- [x] Over-the-wire A2A protocol (`GET /.well-known/agent.json` + JSON-RPC 2.0 `tasks/send` & `tasks/get`)
+- [ ] **Sticky workflow caches** on workers (incremental event deltas instead of full `O(E)` replay per turn)
+- [ ] **Continue-As-New** & **workflow versioning gates** (`workflow.patched("v2")`) for infinite/long-lived workflows
+- [ ] **PostgreSQL `LISTEN/NOTIFY`** dispatch wakeups & optional **gRPC** transport alongside HTTP/JSON
+- [ ] **Horizontal shard partitioning** across multiple Postgres primaries using existing `shard_id`
+
+### ☁️ Track B — Infrastructure, Security & Reliability
+- [x] Terraform stack (Cloud SQL Postgres 16 w/ 7-day PITR, 6 Cloud Run v2 services, Cloud Function 2nd Gen, Cloud Scheduler, Secret Manager)
+- [x] Cloud Build 4-image pipeline + automated IAM OIDC auth + one-command teardown (`teardown_gcp.sh`)
+- [ ] **Private VPC / Serverless VPC Access** (disable Cloud SQL public IPv4 entirely)
+- [ ] **OpenTelemetry distributed tracing** (`workflow_id` / `run_id` trace propagation across server, workers & remote A2A agents)
+- [ ] **Remote GCS Terraform state backend** + GitHub Actions CI matrix running Stages 1–7 on every PR
+
+### 🌐 Track C — Developer Experience & Web Inspector UI
+- [x] Zero-copy-paste auto-authenticated local IAM proxy (`open_gcp_ui.sh` + `gcp_ui_proxy.py`)
+- [x] Interactive Ledger Saga forms (live account dropdowns, 90s progress polling, one-click Saga failure rollback) & A2A launcher
+- [ ] **Workflow search & filtering** by `workflow_type`, `shard_id`, time range, and custom search attributes
+- [ ] **Live replay debugger & cancel/signal controls** directly from the Event History Timeline view
+- [ ] **TypeScript / Go SDKs** speaking the same `/api/v1/workers/*` contract
 
 ---
 
