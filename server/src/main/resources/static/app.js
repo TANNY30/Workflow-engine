@@ -7,7 +7,7 @@
   const statusBanner = document.getElementById("status-banner");
   const statusFilter = document.getElementById("status-filter");
 
-  if (apiKey) apiKeyInput.value = apiKey;
+  if (apiKey && apiKeyInput) apiKeyInput.value = apiKey;
 
   function showBanner(msg, type = "info") {
     statusBanner.textContent = msg;
@@ -365,13 +365,16 @@
     });
   });
 
-  authForm.addEventListener("submit", e => {
-    e.preventDefault();
-    apiKey = apiKeyInput.value.trim();
-    sessionStorage.setItem(STORAGE_KEY, apiKey);
-    showBanner("Connected with session X-API-Key.", "success");
-    loadWorkflows();
-  });
+  if (authForm) {
+    authForm.addEventListener("submit", e => {
+      e.preventDefault();
+      if (!apiKeyInput) return;
+      apiKey = apiKeyInput.value.trim();
+      sessionStorage.setItem(STORAGE_KEY, apiKey);
+      showBanner("Connected with session X-API-Key.", "success");
+      loadWorkflows();
+    });
+  }
 
   document.getElementById("refresh-workflows").addEventListener("click", loadWorkflows);
   statusFilter.addEventListener("change", loadWorkflows);

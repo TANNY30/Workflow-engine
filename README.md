@@ -224,10 +224,10 @@ cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/open_gcp_ui.sh
 cd /Users/tanmayupadhyay/Downloads/ledger && ./scripts/open_gcp_ui.sh --skip-deploy
 ```
 **Step-by-step instructions once Chrome opens at `http://127.0.0.1:8080`:**
-1. Your production `X-API-Key` from Secret Manager is automatically copied to your macOS clipboard.
-2. Press **`Cmd+V`** into the top-right **Chronos X-API-Key** box and click **Connect**.
-3. Open the **Double-Entry Ledger** tab to create accounts, pick them from the live dropdowns, and launch a Money-Transfer Saga (or toggle *"Simulate Credit Failure"* to watch automatic LIFO Saga compensation live).
-4. Press **`Ctrl+C`** in the terminal when finished to stop the local IAM proxy (`scripts/gcp_ui_proxy.py`, which authenticates via `gcloud auth print-identity-token` and verifies readiness on `/readyz` since Cloud Run reserves `/healthz`).
+1. **Zero copy-paste required**: The local proxy (`scripts/gcp_ui_proxy.py`) automatically injects both your GCP IAM OIDC token and your Secret Manager `X-API-Key` server-side on `127.0.0.1` (without ever exposing the real key to browser JS). The UI opens already connected!
+2. Open the **Double-Entry Ledger** tab to create accounts, pick them from the live dropdowns, and launch a Money-Transfer Saga (or toggle *"Simulate Credit Failure"* to watch automatic LIFO Saga compensation live).
+3. Open the **A2A Multi-Agent Tasks** tab to launch over-the-wire JSON-RPC 2.0 multi-agent pipelines across your 3 separate Cloud Run agent services.
+4. Press **`Ctrl+C`** in the terminal when finished to stop the local proxy.
 
 *(If port `8080` is busy locally, override it with `UI_PROXY_PORT=8090 ./scripts/open_gcp_ui.sh --skip-deploy`.)*
 

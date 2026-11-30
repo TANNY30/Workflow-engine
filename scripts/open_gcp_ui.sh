@@ -2,9 +2,13 @@
 # ==============================================================================
 # Chronos Durable Workflow Engine — Push Interactive UI to GCP & Open in Chrome
 #
+# Automatically injects GCP IAM OIDC tokens AND the Secret Manager X-API-Key
+# inside the local proxy (127.0.0.1) so Chrome connects immediately with zero
+# copy-pasting and without ever exposing the real API key to browser JS.
+#
 # Usage:
-#   ./scripts/open_gcp_ui.sh                # Redeploys updated UI to Cloud Run, starts IAM proxy, opens Chrome
-#   ./scripts/open_gcp_ui.sh --skip-deploy  # Skips redeploy; starts IAM proxy & opens Chrome immediately
+#   ./scripts/open_gcp_ui.sh                # Redeploys updated UI to Cloud Run, starts proxy, opens Chrome
+#   ./scripts/open_gcp_ui.sh --skip-deploy  # Skips redeploy; starts proxy & opens Chrome immediately
 # ==============================================================================
 set -euo pipefail
 
@@ -41,20 +45,17 @@ fi
 
 echo ""
 echo "=============================================================================="
-echo "  [2/3] Fetching Cloud Run URL & Secret Manager X-API-Key"
+echo "  [2/3] Fetching Cloud Run URL & Secret Manager X-API-Key (proxy-managed)"
 echo "=============================================================================="
 SERVER_URL="$(cd "$ROOT_DIR/infra/terraform" && terraform output -raw chronos_server_url)"
 PROD_API_KEY="$(gcloud secrets versions access latest --secret=chronos-api-key --project="$GCP_PROJECT")"
-if command -v pbcopy >/dev/null 2>&1; then
-  printf '%s' "$PROD_API_KEY" | pbcopy
-  echo "  Production X-API-Key copied to your macOS clipboard (Cmd+V in the top-right UI box)."
-fi
+echo "  Proxy will attach both GCP IAM OIDC token and X-API-Key automatically."
 
 echo ""
 echo "=============================================================================="
-echo "  [3/3] Starting IAM Proxy at $PROXY_URL -> $SERVER_URL"
+echo "  [3/3] Starting Authenticated Proxy at $PROXY_URL -> $SERVER_URL"
 echo "=============================================================================="
-CHRONOS_SERVER_URL="$SERVER_URL" UI_PROXY_PORT="$PROXY_PORT" \
+CHRONOS_SERVER_URL="$SERVER_URL" CHRONOS_PROXY_API_KEY="$PROD_API_KEY" UI_PROXY_PORT="$PROXY_PORT" \
   "$ROOT_DIR/.venv/bin/python" "$ROOT_DIR/scripts/gcp_ui_proxy.py" &
 PROXY_PID=$!
 
@@ -81,8 +82,7 @@ else
 fi
 
 echo ""
-echo "  Interactive UI is live at: $PROXY_URL"
-echo "  Paste your X-API-Key (Cmd+V) in the top-right input and click 'Connect'."
-echo "  Press Ctrl+C in this terminal to stop the proxy when finished."
+echo "  Interactive UI is live and auto-authenticated at: $PROXY_URL"
+echo "  No API key copy-paste required! Press Ctrl+C here to stop the proxy when finished."
 echo ""
 wait "$PROXY_PID"

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Lightweight local reverse proxy for opening the private Cloud Run Chronos UI in Chrome.
 
-Uses `gcloud auth print-identity-token` (which is already verified working with Cloud Run IAM)
-and forwards all browser requests from http://127.0.0.1:<PORT> to the deployed Cloud Run URL.
+Uses `gcloud auth print-identity-token` for Cloud Run IAM and automatically injects the
+Secret Manager `X-API-Key` server-side on outbound `/api/*` calls so the user never has
+to copy-paste API keys into the browser (and the real key is never exposed to browser JS).
 """
 
 from __future__ import annotations
@@ -17,10 +18,21 @@ import httpx
 
 TARGET_URL = os.environ["CHRONOS_SERVER_URL"].rstrip("/")
 PROXY_PORT = int(os.environ.get("UI_PROXY_PORT", "8080"))
-AUTO_API_KEY = os.environ.get("CHRONOS_PROXY_API_KEY", "")
+AUTO_API_KEY = os.environ.get("CHRONOS_PROXY_API_KEY", "").strip()
+PROXY_SENTINEL = "proxy-managed"
 
 _token_cache: dict[str, object] = {"token": "", "expires_at": 0.0}
 _http_client = httpx.Client(timeout=30.0, follow_redirects=True)
+
+_AUTO_CONNECT_SNIPPET = (
+    b'<script>'
+    b'sessionStorage.setItem("chronos_session_api_key","proxy-managed");'
+    b'window.addEventListener("DOMContentLoaded",function(){'
+    b'var f=document.getElementById("auth-form");'
+    b'if(f){f.innerHTML=\'<span class="badge badge-COMPLETED">Connected via Local IAM Proxy</span>\';}'
+    b'});'
+    b'</script>'
+)
 
 
 def get_id_token() -> str:
@@ -43,10 +55,12 @@ class CloudRunProxyHandler(BaseHTTPRequestHandler):
         }
         if self.headers.get("Content-Type"):
             headers["Content-Type"] = self.headers["Content-Type"]
-        if self.headers.get("X-API-Key"):
-            headers["X-API-Key"] = self.headers["X-API-Key"]
-        elif AUTO_API_KEY and self.path.startswith("/api/"):
+
+        incoming_key = (self.headers.get("X-API-Key") or "").strip()
+        if AUTO_API_KEY and (not incoming_key or incoming_key == PROXY_SENTINEL):
             headers["X-API-Key"] = AUTO_API_KEY
+        elif incoming_key:
+            headers["X-API-Key"] = incoming_key
 
         try:
             resp = _http_client.request(
@@ -55,15 +69,21 @@ class CloudRunProxyHandler(BaseHTTPRequestHandler):
                 headers=headers,
                 content=body,
             )
+            content = resp.content
+            content_type = resp.headers.get("content-type", "")
+            if AUTO_API_KEY and self.path in ("/", "/index.html") and "text/html" in content_type.lower():
+                if b"</head>" in content:
+                    content = content.replace(b"</head>", _AUTO_CONNECT_SNIPPET + b"</head>", 1)
+
             self.send_response(resp.status_code)
             for k, v in resp.headers.items():
                 lk = k.lower()
                 if lk in ("content-encoding", "transfer-encoding", "connection", "content-length"):
                     continue
                 self.send_header(k, v)
-            self.send_header("Content-Length", str(len(resp.content)))
+            self.send_header("Content-Length", str(len(content)))
             self.end_headers()
-            self.wfile.write(resp.content)
+            self.wfile.write(content)
         except Exception as exc:
             msg = f"Proxy error forwarding to {TARGET_URL}{self.path}: {exc}\n".encode("utf-8")
             self.send_response(502)
@@ -87,7 +107,8 @@ class CloudRunProxyHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", PROXY_PORT), CloudRunProxyHandler)
-    print(f"[proxy] http://127.0.0.1:{PROXY_PORT} -> {TARGET_URL}", flush=True)
+    auth_mode = "IAM + auto X-API-Key" if AUTO_API_KEY else "IAM only"
+    print(f"[proxy] http://127.0.0.1:{PROXY_PORT} -> {TARGET_URL} ({auth_mode})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
