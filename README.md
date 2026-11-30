@@ -21,8 +21,8 @@
 | 🧩 **Consistent Sharding & Lock-Free Competing Consumers** | 64-shard consistent hash router (`ShardRouter`) + atomic `FOR UPDATE SKIP LOCKED` task queues + single-row OCC locking. |
 | 💸 **Distributed Sagas with Durable LIFO Rollbacks** | Money-Transfer Saga (`debit → durable timer → credit → finalize`) automatically executes crash-proof LIFO compensations on downstream failure ([workflows.py](demos/ledger_saga/workflows.py)). |
 | 🤖 **Real Over-the-Wire A2A Multi-Agent Orchestration** | Separate remote HTTP A2A agent services exposing `GET /.well-known/agent.json` (`AgentCard`) and JSON-RPC 2.0 `tasks/send`, orchestrated durably via `asyncio.gather()` fan-out with heartbeats & retries ([demos/a2a_runner/](demos/a2a_runner/agent_server.py)). |
-| 💣 **Proven Under Chaos + Measured Benchmarks** | Live `SIGKILL` chaos suite (`$4,000.00` exact conservation across 12 concurrent runs) + verified local benchmarks (**6.24 WPS**, **1.15s** cold JVM crash recovery). |
-| ☁️ **Zero-Click Production IaC** | One-command GCP deployment (Cloud Run v2, Cloud SQL Postgres 16 w/ 7-day PITR, Cloud Function 2nd Gen, Cloud Scheduler, Secret Manager, Cloud Build). |
+| 💣 **Proven Under Chaos + Measured Benchmarks** | Live `SIGKILL` chaos suite (killing workers, remote `research-agent` HTTP server, & Kotlin JVM with `$4,000.00` exact conservation across 12 concurrent runs) + verified local benchmarks (**6.19 WPS**, **1.15s** cold JVM crash recovery). |
+| ☁️ **Zero-Click Production IaC** | One-command GCP deployment (6 Cloud Run v2 services including 3 standalone Remote A2A Agents, Cloud SQL Postgres 16 w/ 7-day PITR, Cloud Function 2nd Gen, Cloud Scheduler, Secret Manager, Cloud Build). |
 
 ---
 
@@ -81,12 +81,12 @@ flowchart TB
 ### ✨ Core Capabilities
 - **⚙️ Kotlin Durable Workflow Server (`server/`)**: Append-only event histories in PostgreSQL with optimistic concurrency control (`next_event_id` + row locking), deterministic sharding (`ShardRouter`, 64 shards), `FOR UPDATE SKIP LOCKED` task queues, durable timers, exponential backoff retries, lease timeouts with `409 LEASE_LOST` zombie-worker fencing, and Prometheus `/metrics`.
 - **🐍 Python SDK (`sdk/python/`)**: Clean decorators (`@workflow.defn`, `@workflow.run`, `@workflow.signal`, `@activity.defn`), deterministic replay engine with `NonDeterminismError` detection, `asyncio.gather()` parallel fan-out, deterministic `workflow.now()` and `workflow.uuid4()`, reusable LIFO `Saga` rollback helper, and auto-retrying `ChronosClient` + `Worker` with native GCP OIDC support.
-- **🌐 Interactive Accessible Web UI (`server/src/main/resources/static/`)**: Served at `/` for inspecting workflow runs & event timelines, creating ledger accounts, triggering Money-Transfer Sagas (including one-click Saga failure rollbacks), and launching A2A multi-agent pipelines.
-- **💸 Demo Workload 1 — Ledger Money-Transfer Saga (`demos/ledger_saga/`)**: Multi-step double-entry transfer (`initiate` → `debit` → durable settlement timer → `credit` → `finalize`) with LIFO compensations (`reverse_credit` → `refund_debit`) and `UNIQUE(idempotency_key)` guaranteeing exact balance conservation.
-- **🤖 Demo Workload 2 — A2A Durable Multi-Agent Runner (`demos/a2a_runner/`)**: Planner → parallel Specialist Agents (`research-agent`, `risk-compliance-agent`) with heartbeats → durable review cooldown → Reviewer synthesis, backed by idempotent Postgres checkpoints.
-- **💣 Chaos Tests (`tests/chaos/`)**: Randomly `SIGKILL`s live worker OS processes and hard-kills/restarts the Kotlin JVM mid-flight, proving 100% completion and exact-once financial conservation.
-- **📈 Benchmarks (`tests/benchmarks/`)**: Verified local run (macOS + PostgreSQL 16.16, 40 concurrent 2-activity workflows): **6.24 WPS**, **p50 = 6,298 ms**, **p99 = 6,403 ms** (full 40-workflow burst), and **cold JVM `SIGKILL` crash recovery = 1,152 ms** (`reports/benchmark_results.json`).
-- **☁️ GCP Infrastructure (`infra/terraform/`, `infra/cloudbuild/`, `infra/cloud_function/`)**: Deploys Cloud Run v2 (Server + Ledger Worker + A2A Worker), Cloud SQL PostgreSQL 16 (w/ PITR), Cloud Function (2nd Gen) Reconciler + Cloud Scheduler, Artifact Registry, and Secret Manager — 100% driven by `.env`.
+- **🌐 Interactive Accessible Web UI (`server/src/main/resources/static/`)**: Served at `/` for inspecting workflow runs & event timelines, creating ledger accounts, picking accounts from live-synced dropdowns, triggering Money-Transfer Sagas (with 90s live event-count progress & one-click Saga rollback toggle), and launching remote A2A multi-agent pipelines. Behind `./scripts/open_gcp_ui.sh`, the local IAM proxy auto-authenticates every call with zero API-key copy-pasting.
+- **💸 Demo Workload 1 — Ledger Money-Transfer Saga (`demos/ledger_saga/`)**: Multi-step double-entry transfer (`initiate` → `debit` → durable settlement timer → `credit` → `finalize`) with fast-fail pre-init validation (`REJECTED`), LIFO compensations (`reverse_credit` → `refund_debit`), and `UNIQUE(idempotency_key)` guaranteeing exact balance conservation.
+- **🤖 Demo Workload 2 — Over-the-Wire A2A Durable Multi-Agent Runner (`demos/a2a_runner/`)**: Planner dynamically discovers 3 independent remote A2A HTTP agent services (`research-agent`, `risk-compliance-agent`, `reviewer-agent`) via `GET /.well-known/agent.json`, fans out parallel JSON-RPC 2.0 `tasks/send` calls with heartbeats & server-side task-ID idempotency, and checkpoints verified artifacts to Postgres.
+- **💣 Chaos Tests (`tests/chaos/`)**: Randomly `SIGKILL`s live worker OS processes, hard-kills/restarts the remote `research-agent` A2A HTTP server, AND hard-kills/restarts the Kotlin JVM mid-flight, proving 100% completion and exact-once financial conservation.
+- **📈 Benchmarks (`tests/benchmarks/`)**: Verified local run (macOS + PostgreSQL 16.16, 40 concurrent 2-activity workflows): **6.19 WPS**, **p50 = 6,299 ms**, **p99 = 6,449 ms** (full 40-workflow burst), and **cold JVM `SIGKILL` crash recovery = 1,146 ms** (`reports/benchmark_results.json`).
+- **☁️ GCP Infrastructure (`infra/terraform/`, `infra/cloudbuild/`, `infra/cloud_function/`)**: Deploys **6 Cloud Run v2 services** (Server + Ledger Worker + A2A Orchestrator Worker + 3 standalone scale-to-zero Remote A2A Agent services with `512Mi` + `cpu_idle = true`), Cloud SQL PostgreSQL 16 (w/ 7-day PITR), Cloud Function (2nd Gen) Reconciler + Cloud Scheduler, Artifact Registry, and Secret Manager — 100% driven by `.env`.
 
 ---
 
@@ -134,7 +134,7 @@ See [HOW_TO_TEST.md](HOW_TO_TEST.md) for every stage, docstring contract, expect
 # or GCP deploy only:
 ./scripts/run_and_deploy.sh --deploy-only
 ```
-This loads `.env`, enables all required GCP APIs (including `sqladmin.googleapis.com` for Cloud SQL PostgreSQL, Cloud Run, Cloud Build, Cloud Functions, Artifact Registry, and Secret Manager), builds and pushes all 3 container images via **Cloud Build**, applies the **Terraform** stack, and runs a post-deploy `/readyz` smoke check.
+This loads `.env`, enables all required GCP APIs (including `sqladmin.googleapis.com` for Cloud SQL PostgreSQL, Cloud Run, Cloud Build, Cloud Functions, Artifact Registry, and Secret Manager), builds and pushes all **4 container images** (`chronos-server`, `chronos-ledger-worker`, `chronos-a2a-worker`, `chronos-a2a-agent`) via **Cloud Build**, applies the **Terraform** stack (all 6 Cloud Run services + Cloud SQL + Cloud Function), and runs a post-deploy `/readyz` smoke check.
 
 ---
 

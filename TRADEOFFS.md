@@ -91,3 +91,24 @@ sequenceDiagram
 2. **🤖 Remote A2A Agent `SIGKILL` / Network Drop**: Because specialist agents (`research-agent`, `risk-compliance-agent`, `reviewer-agent`) run as independent remote HTTP services speaking JSON-RPC 2.0 `tasks/send`, an agent process crash mid-RPC surfaces as a retryable `RemoteAgentRPCError`. Chronos retries with exponential backoff using the exact same A2A `params.id` (`idempotency_key`), and the remote agent deduplicates already-completed task IDs.
 3. **💥 Server `SIGKILL` / Rollout**: Every state transition commits in Postgres before returning HTTP `200`. `ChronosClient` retries transient `ConnectError`/`502–504` automatically; start calls are idempotent via `uq_workflow_running`. Cold JVM recovery verified at **~1.15 seconds**.
 4. **🔒 Multi-Server Concurrency Without ZooKeeper/etcd**: `SELECT ... FOR UPDATE SKIP LOCKED` (queues/timers) + `SELECT ... FOR UPDATE` on `workflow_executions` serialize concurrent Cloud Run server replicas cleanly inside PostgreSQL.
+
+---
+
+## 8. 🤖 Separate Over-the-Wire A2A Agent Services vs. In-Process Agent Functions
+
+| Dimension | 🌐 Independent Remote A2A HTTP Services (**Chosen**) | 🧩 In-Process Python Functions |
+| :--- | :--- | :--- |
+| **Protocol Fidelity** | True A2A wire contract: `GET /.well-known/agent.json` (`AgentCard` discovery) + `POST /` JSON-RPC 2.0 (`tasks/send`, `tasks/get`). | Only shares naming; no network discovery or RPC boundary. |
+| **Fault & Scaling Isolation** | `chronos-a2a-research-agent`, `chronos-a2a-risk-agent`, and `chronos-a2a-reviewer-agent` deploy, scale (`cpu_idle = true`, scale-to-zero, `512Mi`), and crash independently; verified by `SIGKILL`ing `research-agent` mid-flight. | A crash or dependency conflict in one agent kills the whole worker. |
+| **Polyglot Extensibility** | Any external agent written in Go, Node, Rust, or Java can plug into `DurableMultiAgentWorkflow` simply by exposing `/.well-known/agent.json` + JSON-RPC 2.0. | Locked to Python inside a single worker image. |
+| **Trade-Off / Cost** | Adds an HTTP + OIDC IAM hop per specialist step (~15–40ms on Cloud Run) and 3 extra Cloud Run service definitions in Terraform. | Zero network latency between steps. |
+
+---
+
+## 9. 🔐 Local IAM Reverse Proxy vs. Public Cloud Run Ingress (`allUsers`)
+
+- **Decision**: Keep all 6 Cloud Run services **strictly IAM-private** (no `allUsers` invoker) and provide `scripts/gcp_ui_proxy.py` (launched via `./scripts/open_gcp_ui.sh`) bound exclusively to `127.0.0.1`.
+- **Why**:
+  - Zero public internet attack surface on Cloud Run endpoints.
+  - The local proxy injects both `Authorization: Bearer <GCP_ID_TOKEN>` and the Secret Manager `X-API-Key` server-side—eliminating manual key copy-pasting while ensuring the real API key is **never** sent to Chrome or persisted in browser `sessionStorage`.
+  - Uses `/readyz` for external proxy health checks because Google Cloud Run's Front End reserves `/healthz`.
